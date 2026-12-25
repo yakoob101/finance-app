@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from "react";
+import { formatRand } from "../core/money";
+import type { Item, Kind, Valuation } from "../core/model";
+import { balanceOn, netWorthTx, postings, type Tx } from "../core/transactions";
+import { typeLabel } from "../core/templates";
+import { renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
+import { loadAll, addItem, addValuation, deleteItem, deleteValuation, patchSettings, renameItem, type Data } from "../data";
+import { Transactions } from "./Transactions";
+import { Budgets } from "./Budgets";
+import { Rules } from "./Rules";
+import { Projections } from "./Projections";
+import { Photos } from "./Photos";
+import { Depreciation } from "./Depreciation";
+import { G, Tip, ItemForm, Intro, today, tryRand, localDay, type BudgetSub, type Tab } from "./common";
+import { Overview } from "./Overview";
+import { Tutorial } from "./Tutorial";
+
+
+function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; reload: () => void }) {
+  const [open, setOpen] = useState(false), [d, setD] = useState(today()), [v, setV] = useState(""), [err, setErr] = useState("");
+  const [renaming, setRenaming] = useState(false), [nm, setNm] = useState(item.name), [nmErr, setNmErr] = useState("");
+  const saveName = async () => {
+    const n = nm.trim();
+    if (!n) return setNmErr("Enter a name."); if (n.length > 80) return setNmErr("Keep the name under 80 characters.");
+    if (all.some(i => i.id !== item.id && i.name.trim().toLowerCase() === n.toLowerCase())) return setNmErr(`You already have something called "${n}". Choose a different name, so transactions can tell them apart.`);
+    if (n !== item.name) await renameItem(pid, item, n);
+    setRenaming(false); setNmErr(""); reload();
+  };
+  const mine = vals.filter(x => x.itemId === item.id);
+  const bal = balanceOn(item, vals, txs, today()), cur = mine.length ? bal.expected : null;
+  const sign = item.kind === "asset" ? 1 : -1;
+  // Everything that changed this item: recorded values and transactions, with the date it applies to and the day it was entered.
+  const events = [
+    ...mine.map(m => ({ key: m.id, date: m.date, at: m.createdAt, what: "Value recorded", amount: formatRand(m.value), del: m.id })),
+    ...txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).map(t => {
+      const e = postings(t).filter(p => p.accountId === item.id).reduce((s, p) => s + p.delta, 0) * sign;
+      return { key: t.id, date: t.date, at: t.createdAt, what: t.type + (t.description ? `: ${t.description}` : ""), amount: `${e < 0 ? "−" : "+"}${formatRand(Math.abs(e))}`, del: "" };
+    })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
+  const last = events.find(e => e.date <= today())?.date;
+  const save = async () => {
+    const n = tryRand(v);
+    if (n === null || n < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return setErr("Enter a date and an amount like 1500 or 1 500,50.");
+    await addValuation(pid, item.id, d, n); setV(""); setErr(""); reload();
+  };
+  return <li className="item">
+    <div className="top"><div><b>{item.name}</b><small>{typeLabel(item.type)}</small>{last && <small>Last change {last}</small>}{bal.activity !== 0 && <small>Recorded {formatRand(bal.base)}, transactions {bal.activity > 0 ? "+" : "−"}{formatRand(Math.abs(bal.activity))}</small>}</div><strong>{cur === null ? "—" : formatRand(cur)}</strong>
+      <button className="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Update value / history"}</button></div>
+    {open && <div className="detail">
+      <div className="renamebar">{renaming ? <div className="renameform"><label>New name<input value={nm} maxLength={80} onChange={e => setNm(e.target.value)} onKeyDown={e => e.key === "Enter" && saveName()} /></label><span><button onClick={saveName}>Save name</button> <button className="ghost" onClick={() => { setRenaming(false); setNmErr(""); }}>Cancel</button></span></div>
+        : <button className="ghost" onClick={() => { setNm(item.name); setNmErr(""); setRenaming(true); }}>Rename</button>}{nmErr && <p className="err" role="alert">{nmErr}</p>}</div>
+      <div className="form inline"><label><Tip t={G.valuation}>Date</Tip><input type="date" value={d} onChange={e => setD(e.target.value)} /></label>
+        <label>New {item.kind === "asset" ? "value" : "amount owed"} (R)<input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} /></label>
+        <button onClick={save}>Save value</button></div>{err && <p className="err" role="alert">{err}</p>}
+      <p className="hint">Saving a value sets a new starting point, for example from your bank statement. Transactions entered after it are added on top. "Entered" is the day you typed it in.</p>
+      <div className="wide"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Entered</th><th></th></tr></thead><tbody>{events.map(e => <tr key={e.key}><td>{e.date}</td><td>{e.what}</td><td>{e.amount}</td><td>{localDay(e.at)}</td>
+        <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
+      {item.kind === "asset" && <><Photos pid={pid} item={item} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
+        <Depreciation currentValue={cur ?? 0} onRecord={async v => { await addValuation(pid, item.id, today(), v); reload(); }} /></details></>}
+      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
+    </div>}
+  </li>;
+}
+
+function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Data; reload: () => void }) {
+  const items = data.items.filter(i => i.kind === kind);
+  const sections = kind === "asset" ? [["Accounts", items.filter(i => i.isAccount)], ["Other assets", items.filter(i => !i.isAccount)]] as const : [["Liabilities", items]] as const;
+  return <section><h2>{kind === "asset" ? <Tip t={G.assets}>Assets</Tip> : <Tip t={G.liabilities}>Liabilities</Tip>}</h2>
+    <Intro>{kind === "asset" ? "Things you own that have value. Add each one with its value today, then record a new value whenever it changes, for example from your banking app. Bank, savings, TFSA and retirement accounts go under Accounts." : "Money you owe, such as a credit card, loan or home loan. Enter the amount you still owe today. Payments you record as transactions lower it automatically."}</Intro>
+    <ItemForm kind={kind} taken={data.items.map(i => i.name)} onAdd={async i => { await addItem(pid, { kind, type: i.type, name: i.name, isAccount: i.isAccount }, today(), i.value); reload(); }} />
+    {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3>{t}</h3>}
+      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} reload={reload} />)}</ul> : <p className="hint">{t === "Accounts" ? "No accounts yet. Add your bank, savings, TFSA or retirement accounts with the form above." : kind === "asset" ? "No other assets yet. Add property, a vehicle or valuables with the form above." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
+  </section>;
+}
+
+export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void }) {
+  const [data, setData] = useState<Data | null>(null), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false);
+  const reload = () => { loadAll(pid).then(setData); };
+  useEffect(reload, [pid]);
+  useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
+  if (!data) return null;
+  const me = profiles.find(p => p.id === pid)!, go = (t: Tab, s?: BudgetSub) => { setTab(t); if (s) setSub(s); };
+  const closeTour = async () => { setTour(null); await patchSettings(pid, { tutorialDone: true }); reload(); };
+  const labels: Record<Tab, string> = { overview: "Overview", asset: "Assets", liability: "Liabilities", transactions: "Transactions", budgets: "Budgets", projections: "Projections", rules: "Tax rules" };
+  return <div className={"app" + (tour !== null ? " touring" : "")} data-tab={tab}>
+    <header className="appbar"><div className="brand"><b>My Money</b><small>Private. Stored only on this device.</small></div>
+      <div className="tools"><label><span className="sr">Profile</span><select value={pid} onChange={async e => { await setActiveProfile(e.target.value); refresh(); }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <button className="ghost" onClick={() => setTour(0)}>Tutorial</button>
+        <details className="menu"><summary>Profile options</summary><div className="menu-body">
+          <button className="ghost" onClick={onNew}>New profile</button>
+          <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name); if (n?.trim()) { await renameProfile(pid, n); refresh(); } }}>Rename profile</button>
+          <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
+    <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
+    {tab === "overview" && <Overview pid={pid} reload={reload} data={data} go={go} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
+    {(tab === "asset" || tab === "liability") && <Items key={tab} pid={pid} kind={tab} data={data} reload={reload} />}
+    {tab === "budgets" && <Budgets pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
+    {tab === "projections" && <Projections pid={pid} data={data} reload={reload} />}
+    {tab === "rules" && <Rules pid={pid} data={data} reload={reload} />}
+    {tab === "transactions" && <Transactions pid={pid} data={data} reload={reload} />}
+    {tour !== null && <Tutorial step={tour} setStep={setTour} onClose={closeTour} go={go} />}
+  </div>;
+}

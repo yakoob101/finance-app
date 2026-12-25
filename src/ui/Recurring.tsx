@@ -1,0 +1,59 @@
+import { useState } from "react";
+import { formatRand } from "../core/money";
+import { isValidDate } from "../core/dates";
+import { dueNow, occurrence, pathOf, resolveCategory } from "../core/budget";
+import { fromFlow, type Tx } from "../core/transactions";
+import { PLAN_TEMPLATES } from "../core/templates";
+import type { Freq, Planned } from "../core/model";
+import { profileStore } from "../core/profiles";
+import { nowISO, uid, payPlan, undoPay, type Data } from "../data";
+import { Tip, G, Intro, today, tryRand } from "./common";
+
+const FREQS: Freq[] = ["weekly", "monthly", "annual"];
+const blank = { id: "", kind: "expense" as "expense" | "income", name: "", amount: "", frequency: "monthly" as Freq, startDate: "", account: "", category: "" };
+
+export function Recurring({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
+  const { items, cats, planned: plans } = data, [f, setF] = useState(blank), [err, setErr] = useState("");
+  const set = (k: keyof typeof blank, v: string) => setF({ ...f, [k]: v });
+  const store = () => profileStore<Planned>(pid, "recurring");
+  const acc = (id?: string) => items.find(i => i.id === id), catName = (id?: string) => (id && cats.some(c => c.id === id) ? pathOf(cats, id) : "");
+  const save = async () => {
+    const amount = tryRand(f.amount), hits = f.account.trim() ? items.filter(i => i.name.trim().toLowerCase() === f.account.trim().toLowerCase()) : [];
+    if (!f.name.trim()) return setErr("Enter a name."); if (amount === null || amount <= 0) return setErr("Enter an amount above 0.");
+    if (f.startDate && !isValidDate(f.startDate)) return setErr("Enter a valid first due date.");
+    if (f.account.trim() && hits.length !== 1) return setErr(hits.length ? "Two accounts share that name." : `No account is named "${f.account.trim()}".`);
+    const cid = f.category.trim() ? resolveCategory({ category: f.category }, cats) : null;
+    if (f.category.trim() && !cid) return setErr(`No category named "${f.category.trim()}". Add it under Categories first.`);
+    const old = plans.find(p => p.id === f.id);
+    await (await store()).put({ id: old?.id ?? uid(), kind: f.kind, name: f.name.trim(), amount, frequency: f.frequency, startDate: f.startDate || undefined, accountId: hits[0]?.id, categoryId: cid ?? undefined, done: old && old.startDate === (f.startDate || undefined) ? old.done ?? 0 : 0 });
+    setF(blank); setErr(""); reload();
+  };
+  const edit = (p: Planned) => { setF({ id: p.id, kind: p.kind, name: p.name, amount: (p.amount / 100).toFixed(2), frequency: p.frequency, startDate: p.startDate ?? "", account: acc(p.accountId)?.name ?? "", category: catName(p.categoryId) }); window.scrollTo?.({ top: 0 }); };
+  const advance = async (p: Planned, n = 1) => (await store()).put({ ...p, done: (p.done ?? 0) + n });
+  const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
+  const pay = async (p: Planned) => { try { const r = await payPlan(pid, p, cats, today()); setPaid({ plan: p, txId: r.txId }); setPayErr(""); reload(); } catch (e) { setPayErr((e as Error).message); } };
+  const undo = async () => { if (!paid) return; await undoPay(pid, paid.plan, paid.txId); setPaid(null); reload(); };
+  const due = plans.filter(p => acc(p.accountId)).map(p => ({ p, d: dueNow(p, today()) })).filter(x => x.d.length);
+  return <div>
+    <Intro small><Tip t={G.planned}>Recurring plans</Tip> are reminders for payments that repeat, like rent or salary. Nothing counts as earned or spent until you press Pay now, which records it as a real transaction dated today. Pay now only records the payment in this app. It does not move money in your bank.</Intro>
+    {paid && <p className="paid" role="status">Recorded {formatRand(paid.plan.amount)} for {paid.plan.name} on {today()}. <button className="ghost" onClick={undo}>Undo</button></p>}{payErr && <p className="err" role="alert">{payErr}</p>}
+    {due.length > 0 && <div className="sub"><h3>Due now</h3><ul className="list">{due.map(({ p, d }) => <li key={p.id}><span>{p.name} <small className="muted">due {d[0]}{d.length > 1 ? `, ${d.length - 1} more after that` : ""}</small></span><b>{formatRand(p.amount)}</b>
+      <button onClick={() => pay(p)}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={async () => { await advance(p); reload(); }}>Skip</button></li>)}</ul></div>}
+    <div className="sub"><h3>{f.id ? "Edit plan" : "Add a plan"}</h3>
+      <details><summary>Start from a template</summary><div className="toolbar">{PLAN_TEMPLATES.map(t => <button key={t.name} className="ghost" onClick={() => setF({ ...blank, kind: t.kind, name: t.name, frequency: t.frequency, category: cats.some(c => c.name.toLowerCase() === t.category.toLowerCase()) ? t.category : "" })}>{t.name} ({t.frequency})</button>)}</div></details>
+      <div className="form">
+        <label>Type<select value={f.kind} onChange={e => set("kind", e.target.value)}><option value="expense">expense</option><option value="income">income</option></select></label>
+        <label>Name<input value={f.name} onChange={e => set("name", e.target.value)} /></label>
+        <label>Amount (R)<input inputMode="decimal" value={f.amount} onChange={e => set("amount", e.target.value)} /></label>
+        <label>How often<select value={f.frequency} onChange={e => set("frequency", e.target.value)}>{FREQS.map(x => <option key={x}>{x}</option>)}</select></label>
+        <label>First due date<input type="date" value={f.startDate} onChange={e => set("startDate", e.target.value)} /></label>
+        <label>{f.kind === "expense" ? "Paid from account" : "Paid into account"}<input list="plan-accts" value={f.account} onChange={e => set("account", e.target.value)} /><datalist id="plan-accts">{items.map(i => <option key={i.id} value={i.name} />)}</datalist></label>
+        <label>Category<input list="plan-cats" value={f.category} onChange={e => set("category", e.target.value)} /><datalist id="plan-cats">{cats.filter(c => c.kind === f.kind).map(c => <option key={c.id} value={pathOf(cats, c.id)} />)}</datalist></label>
+        <button onClick={save}>{f.id ? "Save changes" : "Add plan"}</button>{f.id && <button className="ghost" onClick={() => { setF(blank); setErr(""); }}>Cancel</button>}
+        <p className="hint">Add a first due date and an account to get reminders. Without them it is only a planned amount.</p>{err && <p className="err" role="alert">{err}</p>}</div></div>
+    <h3>Your plans</h3>
+    {plans.length === 0 ? <p className="hint">No plans yet.</p> : <div className="wide"><table><thead><tr><th>Name</th><th>Amount</th><th>How often</th><th>Next due</th><th>Account</th><th>Category</th><th></th></tr></thead><tbody>
+      {plans.map(p => <tr key={p.id}><td>{p.name} <small className="muted">({p.kind})</small></td><td>{formatRand(p.amount)}</td><td>{p.frequency}</td><td>{occurrence(p, p.done ?? 0) ?? "—"}</td><td>{acc(p.accountId)?.name ?? "—"}</td><td>{catName(p.categoryId) || "—"}</td>
+        <td className="nw"><button onClick={() => pay(p)} disabled={!acc(p.accountId)} title={acc(p.accountId) ? undefined : "Edit this plan and choose an account first"}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={() => edit(p)}>Edit</button><button className="ghost" onClick={async () => { if (confirm(`Delete the plan "${p.name}"? Transactions already recorded stay.`)) { await (await store()).delete(p.id); reload(); } }}>Delete</button></td></tr>)}</tbody></table></div>}
+  </div>;
+}

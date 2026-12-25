@@ -1,0 +1,72 @@
+import { profileStore } from "./core/profiles";
+import type { StoreName } from "./core/storage";
+import type { Item, Valuation, Settings, Planned, Photo, Category, Budget, TaxDetails, ProjectionSettings } from "./core/model";
+import type { Rule } from "./core/rules";
+import type { MarketSettings } from "./core/market";
+import { fromFlow } from "./core/transactions";
+import { pathOf } from "./core/budget";
+import type { ISODate } from "./core/dates";
+import type { Tx } from "./core/transactions";
+const all = async <T extends { id: string }>(p: string, s: StoreName) => (await profileStore<T>(p, s)).all();
+export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
+export async function loadAll(pid: string) {
+  const [items, vals, st, planned, txs, cats, budgets, rules] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules")]);
+  /** Accounts and loans in the order you created them (then by name), not in the random order the database stores them. */
+  items.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
+  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
+}
+export const uid = () => crypto.randomUUID();
+export const nowISO = () => new Date().toISOString();
+export async function addValuation(pid: string, itemId: string, date: string, value: number) {
+  await (await profileStore<Valuation>(pid, "valuations")).put({ id: uid(), itemId, date, value, createdAt: nowISO() });
+}
+export async function addItem(pid: string, i: Omit<Item, "id" | "createdAt">, date: string, value: number) {
+  const item: Item = { ...i, id: uid(), createdAt: nowISO() };
+  await (await profileStore<Item>(pid, "accounts")).put(item);
+  await addValuation(pid, item.id, date, value);
+}
+export async function deleteItem(pid: string, id: string) {
+  const vs = await profileStore<Valuation>(pid, "valuations");
+  for (const v of await vs.all()) if (v.itemId === id) await vs.delete(v.id);
+  const ps = await profileStore<Photo>(pid, "photos");
+  for (const p of await ps.all()) if (p.itemId === id) await ps.delete(p.id);
+  await (await profileStore<Item>(pid, "accounts")).delete(id);
+}
+export async function renameItem(pid: string, item: Item, name: string) { await (await profileStore<Item>(pid, "accounts")).put({ ...item, name }); }
+export const deleteValuation = async (pid: string, id: string) => (await profileStore<Valuation>(pid, "valuations")).delete(id);
+
+/** Deletes a category and its subcategories, removes their budgets, and unlinks any plans that used them. Transactions keep their text. */
+export async function deleteCategory(pid: string, ids: string[]) {
+  const cs = await profileStore<Category>(pid, "categories"), bs = await profileStore<Budget>(pid, "budgets"), ps = await profileStore<Planned>(pid, "recurring");
+  for (const id of ids) await cs.delete(id);
+  for (const b of await bs.all()) if (ids.includes(b.categoryId)) await bs.delete(b.id);
+  for (const p of await ps.all()) if (p.categoryId && ids.includes(p.categoryId)) await ps.put({ ...p, categoryId: undefined });
+}
+
+/** Changes a few fields of the profile's settings (for example, that the tutorial has been seen). */
+export async function patchSettings(pid: string, patch: Partial<Omit<Settings, "id">>) {
+  const s = await profileStore<Settings>(pid, "settings"), cur = await s.get("settings");
+  if (cur) await s.put({ ...cur, ...patch });
+}
+
+export async function saveTaxDetails(pid: string, tax: TaxDetails) { await (await profileStore<TaxDetails>(pid, "settings")).put(tax); }
+export async function saveRule(pid: string, rule: Rule) { await (await profileStore<Rule>(pid, "rules")).put(rule); }
+export async function resetRule(pid: string, id: string) { await (await profileStore<Rule>(pid, "rules")).delete(id); }
+
+/** Records a plan as paid (or received) today, as a real transaction. This only records it in the app. It does not move any money. */
+export async function payPlan(pid: string, p: Planned, cats: Category[], date: ISODate): Promise<{ txId: string; prevDone: number }> {
+  if (!p.accountId) throw new Error("Choose an account for this plan first (Edit).");
+  const type = p.kind === "expense" ? "expense" : "income", cid = p.categoryId && cats.some(c => c.id === p.categoryId) ? p.categoryId : undefined;
+  const t: Tx = { id: uid(), date, type, ...fromFlow(type, p.kind === "expense" ? p.accountId : undefined, p.kind === "income" ? p.accountId : undefined), category: cid ? pathOf(cats, cid) : "", categoryId: cid, amount: p.amount, description: p.name, notes: "Recorded from a recurring plan", createdAt: nowISO() };
+  await (await profileStore<Tx>(pid, "transactions")).put(t);
+  const prevDone = p.done ?? 0;
+  if (p.startDate) await (await profileStore<Planned>(pid, "recurring")).put({ ...p, done: prevDone + 1 });   // paying counts as the next occurrence
+  return { txId: t.id, prevDone };
+}
+/** Takes back a payment made with payPlan: removes the transaction and restores the plan. */
+export async function undoPay(pid: string, plan: Planned, txId: string) {
+  await (await profileStore<Tx>(pid, "transactions")).delete(txId);
+  await (await profileStore<Planned>(pid, "recurring")).put(plan);
+}
+export async function saveProjection(pid: string, p: ProjectionSettings) { await (await profileStore<ProjectionSettings>(pid, "settings")).put(p); }
+export async function saveMarket(pid: string, m: MarketSettings) { await (await profileStore<MarketSettings>(pid, "settings")).put(m); }
