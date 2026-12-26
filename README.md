@@ -4,6 +4,8 @@ A small personal finance app that runs in the browser. Track transactions, budge
 
 All data is stored locally in your browser (IndexedDB) — nothing is sent to a server.
 
+Live: https://yakoob101.github.io/finance-app/
+
 ## Run
 
 ```bash
