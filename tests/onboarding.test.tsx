@@ -30,7 +30,7 @@ describe("onboarding flow", () => {
     const selects = () => [...box.querySelectorAll("select")] as HTMLSelectElement[];
 
     await click("Get started"); expect(h1()).toBe("About you");
-    await act(async () => { const [n, a, , i] = inputs(); setField(n, "Test"); setField(a, "30"); setField(selects()[0], "5"); setField(i, "15000"); });
+    await act(async () => { const [n, y, i] = inputs(); setField(n, "Test"); setField(selects()[0], "5"); setField(y, "1990"); setField(i, "15000"); });
     await click("Next"); expect(h1()).toBe("Your accounts");
     await act(async () => { setField(selects()[0], "tfsa"); });
     await act(async () => { setField(inputs()[1], "2500"); });
@@ -43,7 +43,34 @@ describe("onboarding flow", () => {
     const p = (await listProfiles())[0];
     const d = await loadAll(p.id);
     expect(p.name).toBe("Test"); expect(d.items.length).toBe(1); expect(d.items[0].type).toBe("tfsa");
-    expect(d.settings?.birthMonth).toBe(5);
+    expect(d.settings?.birthMonth).toBe(5); expect(d.settings?.birthYear).toBe(1990);
+    root.unmount();
+  });
+  it("makes birth year required, because the tax checks use it", async () => {
+    const box = document.createElement("div"); document.body.append(box);
+    const root = createRoot(box);
+    await act(async () => { root.render(<Onboarding first onDone={() => {}} />); });
+    const click = async (label: string) => { const b = [...box.querySelectorAll("button")].find(x => x.textContent === label); await act(async () => { b!.click(); }); };
+    const inputs = () => [...box.querySelectorAll("input")] as HTMLInputElement[];
+    await click("Get started");
+    await act(async () => { const [n, , i] = inputs(); setField(n, "NoYear"); setField(box.querySelector("select")!, "5"); setField(i, "0"); });
+    await click("Next");
+    expect(box.querySelector('[role="alert"]')?.textContent).toContain("birth year");
+    expect(box.querySelector("h1")?.textContent).toBe("About you");
+    root.unmount();
+  });
+  it("does not create two profiles if Finish is pressed twice quickly", async () => {
+    const box = document.createElement("div"); document.body.append(box);
+    const onDone = vi.fn(); const root = createRoot(box);
+    await act(async () => { root.render(<Onboarding first onDone={onDone} />); });
+    const click = async (label: string) => { const b = [...box.querySelectorAll("button")].find(x => x.textContent === label); expect(b, `button ${label}`).toBeTruthy(); await act(async () => { b!.click(); }); };
+    await click("Get started");
+    await act(async () => { const [n, y, i] = [...box.querySelectorAll("input")] as HTMLInputElement[]; setField(n, "Twice"); setField(box.querySelector("select")!, "5"); setField(y, "1990"); setField(i, "0"); });
+    await click("Next"); await click("Next"); await click("Next"); await click("Next");
+    const fin = [...box.querySelectorAll("button")].find(x => x.textContent === "Finish") as HTMLButtonElement;
+    await act(async () => { fin.click(); fin.click(); });
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect((await listProfiles()).filter(p => p.name === "Twice")).toHaveLength(1);
     root.unmount();
   });
   it("removes the half-made profile if saving fails, so you can retry", async () => {
@@ -53,7 +80,7 @@ describe("onboarding flow", () => {
     const click = async (label: string) => { const b = [...box.querySelectorAll("button")].find(x => x.textContent === label); expect(b, `button ${label}`).toBeTruthy(); await act(async () => { b!.click(); }); };
     const h1 = () => box.querySelector("h1")?.textContent, inputs = () => [...box.querySelectorAll("input")] as HTMLInputElement[], selects = () => [...box.querySelectorAll("select")] as HTMLSelectElement[];
     await click("Get started");
-    await act(async () => { const [n, a, , i] = inputs(); setField(n, "Half"); setField(a, "30"); setField(selects()[0], "5"); setField(i, "15000"); });
+    await act(async () => { const [n, y, i] = inputs(); setField(n, "Half"); setField(selects()[0], "5"); setField(y, "1990"); setField(i, "15000"); });
     await click("Next");
     await act(async () => { setField(selects()[0], "tfsa"); }); await act(async () => { setField(inputs()[1], "2500"); }); await click("Add");
     await click("Next"); await click("Next"); await click("Next");

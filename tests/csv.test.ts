@@ -57,6 +57,11 @@ describe("from / to in csv files", () => {
     const out = buildImport(r, guessMap(r[0]), items, [], "b");
     expect(out.ok.map(x => [x.type, x.accountId])).toEqual([["income", "s"], ["expense", "s"]]);
   });
+  it("round-trips formula-like descriptions, notes and categories without keeping the protective apostrophe", () => {
+    const t: Tx = { id: "1", date: "2026-05-01", type: "expense", accountId: "b", category: "- fees", amount: 100, description: "- lunch", notes: "=1+1", createdAt: "" };
+    const rows = parseCsv(toCsv(exportRows([t], items))), out = buildImport(rows, guessMap(rows[0]), items, [], "b");
+    expect(out.errors).toEqual([]); expect(out.ok[0]).toMatchObject({ description: "- lunch", notes: "=1+1", category: "- fees" });
+  });
   it("round-trips a contribution through export and import", () => {
     const t: Tx = { id: "1", date: "2026-05-01", type: "contribution", accountId: "s", counterAccountId: "b", category: "", amount: 5000, description: "Top up", createdAt: "" };
     const rows = parseCsv(toCsv(exportRows([t], items))), out = buildImport(rows, guessMap(rows[0]), items, [], "b");

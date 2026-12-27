@@ -41,6 +41,23 @@ describe("tutorial", () => {
     await press(again.box, "Tutorial"); expect(again.box.querySelector('[role="dialog"]')).toBeTruthy();   // but can be reopened
     again.root.unmount();
   });
+  it("shows the tour for another profile that has not seen it, and closes an open tour when switching", async () => {
+    const a = await createProfile("TutA"), b = await createProfile("TutB"), c = await createProfile("TutC");
+    await (await profileStore<Settings>(a.id, "settings")).put(settings("TutA"));
+    await (await profileStore<Settings>(b.id, "settings")).put(settings("TutB"));
+    await (await profileStore<Settings>(c.id, "settings")).put(settings("TutC", { tutorialDone: true }));
+    const { box, root } = await mount(a.id); await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeTruthy());
+    await press(box, "Skip tutorial"); await vi.waitFor(async () => expect((await loadAll(a.id)).settings?.tutorialDone).toBe(true));
+    const switchTo = async (pid: string) => { await act(async () => { root.render(<Main pid={pid} profiles={await listProfiles()} refresh={() => {}} onNew={() => {}} />); }); };
+    await switchTo(b.id);
+    await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeTruthy());
+    expect(box.textContent).toContain(`Step 1 of ${STEPS.length}`);
+    await switchTo(c.id);
+    await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeNull());
+    await act(async () => { await new Promise(r => setTimeout(r, 60)); });
+    expect((await loadAll(c.id)).settings?.tutorialDone).toBe(true);
+    root.unmount();
+  });
   it("can be skipped, and remembers that", async () => {
     const p = await createProfile("Skip"); await (await profileStore<Settings>(p.id, "settings")).put(settings("Skip"));
     const { box, root } = await mount(p.id); await vi.waitFor(() => expect(box.querySelector('[role="dialog"]')).toBeTruthy());

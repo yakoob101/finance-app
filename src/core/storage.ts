@@ -40,18 +40,18 @@ export class Store<T extends { id: string }> {
     try { fn(tx.objectStore(this.name)); } catch (e) { tx.abort(); return Promise.reject(e); }
     return done(tx);
   }
-  put(v: T) { return wrap(this.os("readwrite").put(v)); }
+  put(v: T) { return this.write(os => os.put(v)); }
   putMany(vs: T[]) { return this.write(os => { for (const v of vs) os.put(v); }); }
   get(id: string) { return wrap(this.os("readonly").get(id)) as Promise<T | undefined>; }
   all() { return wrap(this.os("readonly").getAll()) as Promise<T[]>; }
   allBy(index: string, value: IDBValidKey) { return wrap(this.os("readonly").index(index).getAll(value)) as Promise<T[]>; }
-  delete(id: string) { return wrap(this.os("readwrite").delete(id)); }
+  delete(id: string) { return this.write(os => os.delete(id)); }
   deleteMany(ids: string[]) { return this.write(os => { for (const id of ids) os.delete(id); }); }
 }
 export async function deleteProfileDb(id: string) {
   const name = profileDbName(id), c = conns.get(name);
   if (c) { (await c).close(); conns.delete(name); }
   await new Promise<void>((res, rej) => {
-    const r = indexedDB.deleteDatabase(name); r.onsuccess = () => res(); r.onerror = () => rej(r.error);
+    const r = indexedDB.deleteDatabase(name); r.onsuccess = () => res(); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("Another tab or window still has this profile open. Close it and try again."));
   });
 }

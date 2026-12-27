@@ -11,8 +11,9 @@ export function Categories({ pid, data, reload }: { pid: string; data: Data; rel
   const store = () => profileStore<Category>(pid, "categories");
   const parentCat = cats.find(c => c.id === parent), k = parentCat ? parentCat.kind : kind;
   const add = async (n: string, parentId: string | null, kd: Side) => {
-    if (!n.trim()) return setErr("Enter a name."); if (nameTaken(cats, parentId, n, kd)) return setErr(`"${n.trim()}" already exists there.`);
-    await (await store()).put({ id: uid(), name: n.trim(), parentId, kind: kd, order: nextOrder(cats, parentId, parentId === null ? kd : undefined), createdAt: nowISO() }); setErr(""); reload();
+    if (!n.trim()) { setErr("Enter a name."); return false; }
+    if (nameTaken(cats, parentId, n, kd)) { setErr(`"${n.trim()}" already exists there.`); return false; }
+    await (await store()).put({ id: uid(), name: n.trim(), parentId, kind: kd, order: nextOrder(cats, parentId, parentId === null ? kd : undefined), createdAt: nowISO() }); setErr(""); reload(); return true;
   };
   const tree = (kd: Side) => {
     const out: ReactNode[] = [], walk = (p: string | null, depth: number) => { for (const c of kids(cats, p, p === null ? kd : undefined)) {
@@ -30,10 +31,10 @@ export function Categories({ pid, data, reload }: { pid: string; data: Data; rel
   };
   return <div>
     <Intro small>Group your spending the way you think about it, for example Groceries with Eggs, Meat and Milk inside. A category's total includes everything inside it. Use a template below to start quickly.</Intro>
-    <div className="form"><label>Name<input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && add(name, parent || null, k).then(() => setName(""))} /></label>
+    <div className="form"><label>Name<input value={name} onChange={e => setName(e.target.value)} onKeyDown={async e => { if (e.key === "Enter" && await add(name, parent || null, k)) setName(""); }} /></label>
       <label>Type<select value={k} disabled={!!parentCat} onChange={e => setKind(e.target.value as Side)}><option value="expense">expense</option><option value="income">income</option></select></label>
       <label>Inside (optional)<select value={parent} onChange={e => setParent(e.target.value)}><option value="">Top level</option>{cats.map(c => <option key={c.id} value={c.id}>{pathOf(cats, c.id)}</option>)}</select></label>
-      <button onClick={async () => { await add(name, parent || null, k); setName(""); }}>Add category</button>{err && <p className="err" role="alert">{err}</p>}</div>
+      <button onClick={async () => { if (await add(name, parent || null, k)) setName(""); }}>Add category</button>{err && <p className="err" role="alert">{err}</p>}</div>
     <details className="sub"><summary>Templates for common expenses and income</summary>
       <p className="hint">Adds the category and its subcategories. You can rename, move or delete them afterwards. Existing ones are not duplicated.</p>
       <div className="toolbar">{CATEGORY_TEMPLATES.map(t => <button key={t.kind + t.name} className="ghost" onClick={async () => { const s = await store(); for (const c of templateAdditions(cats, t, uid, nowISO())) await s.put(c); reload(); }}>{t.name}{t.children.length ? ` (${t.children.slice(0, 3).join(", ")}${t.children.length > 3 ? ", …" : ""})` : ""}</button>)}</div></details>

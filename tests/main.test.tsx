@@ -4,8 +4,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Main } from "../src/ui/Main";
 import { createProfile, listProfiles, getActiveProfileId, setActiveProfile, profileStore } from "../src/core/profiles";
-import { loadAll } from "../src/data";
-import type { ProjectionSettings, Settings } from "../src/core/model";
+import { addItem, deleteItem, loadAll } from "../src/data";
+import type { Planned, ProjectionSettings, Settings } from "../src/core/model";
+import type { Tx } from "../src/core/transactions";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 describe("profile switcher", () => {
@@ -39,5 +40,16 @@ describe("profile switcher", () => {
     await act(async () => { const el = start()!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "222"); el.dispatchEvent(new Event("input", { bubbles: true })); });
     await vi.waitFor(async () => expect((await loadAll(b.id)).projection?.start).toBe("222"));
     expect((await loadAll(a.id)).projection?.start).toBe("111111"); root.unmount();
+  });
+  it("unlinks repeating plans when their account is deleted, so they can be paid again", async () => {
+    const p = await createProfile("DelAcc"); await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, "2026-01-01", 1000_00);
+    const acc = (await loadAll(p.id)).items[0].id;
+    await (await profileStore<Tx>(p.id, "transactions")).put({ id: "t", date: "2026-01-02", type: "expense", accountId: acc, category: "", amount: 10_00, description: "", createdAt: "1" });
+    await (await profileStore<Planned>(p.id, "recurring")).put({ id: "r", kind: "expense", name: "Rent", amount: 5000_00, frequency: "monthly", accountId: acc, startDate: "2026-01-05" });
+    await deleteItem(p.id, acc);
+    const d = await loadAll(p.id);
+    expect(d.items).toEqual([]); expect(d.txs).toEqual([]);
+    expect(d.planned[0]).toMatchObject({ id: "r", name: "Rent", amount: 5000_00 });
+    expect(d.planned[0].accountId).toBeUndefined(); expect(d.planned[0].startDate).toBeUndefined();
   });
 });

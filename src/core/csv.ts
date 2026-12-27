@@ -22,6 +22,8 @@ export function parseCsv(text: string): string[][] {
 export const toCsv = (rows: string[][]) => rows.map(r => r.map(c => /[",\r\n;]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c).join(",")).join("\r\n");
 /** Stops spreadsheets running text like =SUM(...) as a formula. */
 const safe = (s: string) => /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+/** Reverses safe() when a file we exported is read back. */
+const unsafed = (s: string) => s.replace(/^'(?=[=+\-@\t\r])/, "");
 
 export function exportRows(txs: Tx[], items: Item[]): string[][] {
   const name = (id?: string) => items.find(i => i.id === id)?.name ?? "", kind = (id?: string) => items.find(i => i.id === id)?.type ?? "";
@@ -46,7 +48,7 @@ export function guessMap(h: string[]): ColMap {
   const f = (re: RegExp) => h.findIndex(x => re.test(x.trim()));
   return { date: f(/date/i), amount: f(/amount|value/i), description: f(/desc|narrat|detail|reference/i), type: f(/^type$/i), account: f(/^(from_?)?account$|^from$/i), counter: f(/to.?account|^to$|counter/i), category: f(/categor/i), notes: f(/note/i) };
 }
-const catFields = (text: string, cats: Category[]) => { const id = resolveCategory({ category: text }, cats); return id ? { category: pathOf(cats, id), categoryId: id } : { category: text }; };
+const catFields = (text: string, cats: Category[], clean = (s: string) => s) => { const name = clean(text), id = resolveCategory({ category: name }, cats); return id ? { category: pathOf(cats, id), categoryId: id } : { category: name }; };
 const dupKey = (t: TxDraft) => [t.date, t.type, t.accountId, t.counterAccountId ?? "", t.amount, t.description.trim().toLowerCase()].join("|");
 
 /** Without a type column, a negative amount is an expense and a positive one is income. Rows already saved are skipped as duplicates. */
@@ -61,12 +63,12 @@ export function buildImport(rows: string[][], map: ColMap, items: Item[], existi
     if (amt === 0) return fail("Amount is 0.");
     let type: TxType = amt < 0 ? "expense" : "income";
     if (map.type >= 0) { const t = cell(map.type).toLowerCase().replace(/[\s_]+/g, "-") as TxType; if (!TX_TYPES.includes(t)) return fail(`Unknown type "${cell(map.type)}".`); type = t; }
-    const look = (c: number, fallback?: string) => { const v = cell(c).replace(/^'(?=[=+\-@])/, ""); if (!v) return { id: fallback }; const it = byName.get(v.toLowerCase()); return it ? { id: it.id } : { err: `Unknown account "${v}".` }; };
+    const look = (c: number, fallback?: string) => { const v = unsafed(cell(c)); if (!v) return { id: fallback }; const it = byName.get(v.toLowerCase()); return it ? { id: it.id } : { err: `Unknown account "${v}".` }; };
     const a = look(map.account, defaultAccountId); if (a.err) return fail(a.err);
     const c = look(map.counter); if (c.err) return fail(c.err);
     let from = a.id, to = c.id;
     if (!to && (INCOME_LIKE.includes(type) || type === "contribution")) { to = from; from = undefined; }   // one account column: it is the account that receives the money
-    const draft: TxDraft = { date, type, ...fromFlow(type, from, to), ...catFields(cell(map.category), cats), amount: Math.abs(amt), description: cell(map.description).replace(/^'(?=[=+\-@])/, ""), notes: cell(map.notes) || undefined };
+    const draft: TxDraft = { date, type, ...fromFlow(type, from, to), ...catFields(cell(map.category), cats, unsafed), amount: Math.abs(amt), description: unsafed(cell(map.description)), notes: unsafed(cell(map.notes)) || undefined };
     const err = validateTx(draft, items); if (err) return fail(err);
     const k = dupKey(draft), left = seen.get(k) ?? 0;
     if (left > 0) { seen.set(k, left - 1); duplicates++; return; }

@@ -22,8 +22,10 @@ export async function listProfiles(): Promise<Profile[]> {
 export async function renameProfile(id: string, name: string) {
   const s = await profiles(), p = await s.get(id);
   if (!p) throw new Error("Profile not found");
-  if (!name.trim()) throw new Error("Profile name is required");
-  await s.put({ ...p, name: name.trim() });
+  const clean = name.trim();
+  if (!clean) throw new Error("Profile name is required");
+  if ((await listProfiles()).some(x => x.id !== id && x.name.toLowerCase() === clean.toLowerCase())) throw new Error(`A profile named "${clean}" already exists`);
+  await s.put({ ...p, name: clean });
 }
 export async function getActiveProfileId(): Promise<string | null> { return (await (await app()).get("active"))?.profileId ?? null; }
 export async function setActiveProfile(id: string) {

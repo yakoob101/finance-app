@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { formatRand } from "../core/money";
 import type { Freq, Planned } from "../core/model";
 import { createProfile, deleteProfile, setActiveProfile, profileStore } from "../core/profiles";
@@ -22,18 +22,18 @@ function ItemList({ list, setList, kind }: { list: Draft; setList: (d: Draft) =>
 
 export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCancel?: () => void; onDone: () => void }) {
   const [step, setStep] = useState(0), [err, setErr] = useState(""), [mode, setMode] = useState<"" | "import">("");
-  const [name, setName] = useState(""), [age, setAge] = useState(""), [bm, setBm] = useState(""), [by, setBy] = useState("");
+  const [name, setName] = useState(""), [bm, setBm] = useState(""), [by, setBy] = useState("");
+  const busy = useRef(false);
   const [inc, setInc] = useState(""), [per, setPer] = useState<Freq>("monthly");
   const [list, setList] = useState<Draft>([]), [planned, setPlanned] = useState<Planned[]>([]);
   const [pk, setPk] = useState<"income" | "expense">("expense"), [pn, setPn] = useState(""), [pa, setPa] = useState(""), [pf, setPf] = useState<Freq>("monthly");
   const go = (n: number) => { setErr(""); setStep(n); };
 
   const about = () => {
-    const a = Number(age), m = Number(bm), y = by ? Number(by) : undefined, i = tryRand(inc);
+    const m = Number(bm), y = Number(by), i = tryRand(inc);
     if (!name.trim()) return setErr("Enter a profile name.");
-    if (!Number.isInteger(a) || a < 0 || a > 120) return setErr("Enter your age as a whole number.");
     if (!m) return setErr("Choose your birth month.");
-    if (y !== undefined && (!Number.isInteger(y) || y < 1900 || y > new Date().getFullYear())) return setErr("Enter a valid birth year, or leave it blank.");
+    if (!by.trim() || !Number.isInteger(y) || y < 1900 || y > new Date().getFullYear()) return setErr("Enter your birth year, for example 1990.");
     if (i === null || i < 0) return setErr("Enter your income, for example 15000. Use 0 if none.");
     go(2);
   };
@@ -43,15 +43,20 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     setPlanned([...planned, { id: uid(), kind: pk, name: pn.trim(), amount: v, frequency: pf }]); setPn(""); setPa(""); setErr("");
   };
   const finish = async () => {
+    if (busy.current) return;
+    busy.current = true;
     let id: string | undefined;
     try {
       const p = await createProfile(name); id = p.id;
-      const s: Settings = { id: "settings", name: name.trim(), age: Number(age), birthMonth: Number(bm), birthYear: by ? Number(by) : undefined, incomeAmount: tryRand(inc) ?? 0, incomePeriod: per };
+      const s: Settings = { id: "settings", name: name.trim(), birthMonth: Number(bm), birthYear: Number(by), incomeAmount: tryRand(inc) ?? 0, incomePeriod: per };
       await (await profileStore<Settings>(p.id, "settings")).put(s);
       for (const x of list) await addItem(p.id, { kind: x.kind, type: x.type, name: x.name, isAccount: x.isAccount }, today(), x.value);
       await (await profileStore<Planned>(p.id, "recurring")).putMany(planned);
       await setActiveProfile(p.id);
-    } catch (e) { if (id) await deleteProfile(id); go(1); setErr((e as Error).message); return; }
+    } catch (e) {
+      if (id) { try { await deleteProfile(id); } catch { /* keep showing the original error */ } }
+      busy.current = false; go(1); setErr((e as Error).message); return;
+    }
     onDone();
   };
   const add = (kind: Kind) => (i: NewItem) => setList([...list, { ...i, kind }]);
@@ -63,12 +68,11 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     <p className="intro">Setup takes five short steps. You can skip any of them and add things later.</p>
     <p className="intro"><b>Used My Money before?</b> Import the CSV file you exported, and your transactions, accounts and categories come back without setting up again.</p>
     <div className="nav">{onCancel && <button className="ghost" onClick={onCancel}>Cancel</button>}<button className="ghost" onClick={() => setMode("import")}>Import a CSV file</button><button onClick={() => go(1)}>{first ? "Get started" : "Set up profile"}</button></div></main>;
-  if (step === 1) return <Frame key="step1" step={1} title="About you" intro="We use your age and birth month because some tax rules depend on age. Your income helps with budgeting. All of it stays on this device." back={() => go(0)} next={about}>
+  if (step === 1) return <Frame key="step1" step={1} title="About you" intro="We use your birth year and month because some tax rules depend on age. Your income helps with budgeting. All of it stays on this device." back={() => go(0)} next={about}>
     <div className="form">
       <label>Profile name<input value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Age<input inputMode="numeric" value={age} onChange={e => setAge(e.target.value)} /></label>
       <label><Tip t={G.birthMonth}>Birth month</Tip><select value={bm} onChange={e => setBm(e.target.value)}><option value="">Choose…</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
-      <label>Birth year (optional)<input inputMode="numeric" value={by} onChange={e => setBy(e.target.value)} /></label>
+      <label>Birth year<input inputMode="numeric" value={by} onChange={e => setBy(e.target.value)} /></label>
       <label><Tip t={G.gross}>Income from your job, before tax (R)</Tip><input inputMode="decimal" value={inc} onChange={e => setInc(e.target.value)} /></label>
       <label>How often<select value={per} onChange={e => setPer(e.target.value as Freq)}>{FREQ.map(f => <option key={f}>{f}</option>)}</select></label>
     </div>{err && <p className="err" role="alert">{err}</p>}</Frame>;

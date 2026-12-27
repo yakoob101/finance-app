@@ -12,8 +12,8 @@ export function BudgetView({ pid, data, reload }: { pid: string; data: Data; rel
   const { cats, budgets, planned: plans, txs } = data;
   const [period, setPeriod] = useState<Period>("monthly"), [anchor, setAnchor] = useState(today()), [open, setOpen] = useState<string[]>([]);
   const [edit, setEdit] = useState<string | null>(null), [amt, setAmt] = useState(""), [per, setPer] = useState<Period>("monthly"), [err, setErr] = useState("");
-  const { start, end } = periodRange(period, anchor);
-  const { direct, none } = useMemo(() => actuals(txs, cats, start, end), [txs, cats, start, end]);
+  const { start, end } = periodRange(period, anchor), t = today(), countedTo = end > t ? t : end;
+  const { direct, none } = useMemo(() => actuals(txs, cats, start, countedTo), [txs, cats, start, countedTo]);
   const roll = useMemo(() => rollup(cats, direct), [cats, direct]);
   const store = () => profileStore<Budget>(pid, "budgets");
   const startEdit = (id: string) => { const b = budgets.find(x => x.categoryId === id); setEdit(id); setAmt(b ? (b.amount / 100).toFixed(2) : ""); setPer(b?.period ?? period); setErr(""); };

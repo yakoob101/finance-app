@@ -20,6 +20,9 @@ describe("profiles", () => {
     expect(await getActiveProfileId()).toBe(b.id);
     await renameProfile(a.id, "Me (main)");
     expect((await listProfiles())[0].name).toBe("Me (main)");
+    await expect(renameProfile(a.id, "partner")).rejects.toThrow(/already exists/);
+    await expect(renameProfile(a.id, "  ")).rejects.toThrow();
+    expect((await listProfiles())[0].name).toBe("Me (main)");
   });
   it("deleting a profile erases its data and moves active to another", async () => {
     const [a, b] = await listProfiles();

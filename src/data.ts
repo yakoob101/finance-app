@@ -25,11 +25,13 @@ export async function addItem(pid: string, i: Omit<Item, "id" | "createdAt">, da
   await (await profileStore<Item>(pid, "accounts")).put(item);
   await addValuation(pid, item.id, date, value);
 }
+/** Deletes an item, its history and its linked transactions, and turns plans that used it as an account into plain planned amounts. */
 export async function deleteItem(pid: string, id: string) {
-  const vs = await profileStore<Valuation>(pid, "valuations"), ps = await profileStore<Photo>(pid, "photos"), ts = await profileStore<Tx>(pid, "transactions");
+  const vs = await profileStore<Valuation>(pid, "valuations"), ps = await profileStore<Photo>(pid, "photos"), ts = await profileStore<Tx>(pid, "transactions"), rs = await profileStore<Planned>(pid, "recurring");
   await vs.deleteMany((await vs.all()).filter(v => v.itemId === id).map(v => v.id));
   await ps.deleteMany((await ps.allBy("itemId", id)).map(p => p.id));
   await ts.deleteMany((await ts.all()).filter(t => t.accountId === id || t.counterAccountId === id).map(t => t.id));
+  await rs.putMany((await rs.all()).filter(p => p.accountId === id).map(p => ({ ...p, accountId: undefined, startDate: undefined })));
   await (await profileStore<Item>(pid, "accounts")).delete(id);
 }
 export async function renameItem(pid: string, item: Item, name: string) { await (await profileStore<Item>(pid, "accounts")).put({ ...item, name }); }

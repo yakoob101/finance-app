@@ -39,6 +39,19 @@ describe("budget vs actual", () => {
     await press(box, "Weekly"); expect(strip(row(box, "Groceries").textContent)).toContain("230,77");   // R1 000 a month shown per week
     root.unmount();
   });
+  it("does not count future-dated transactions until their date", async () => {
+    const p = await createProfile("BV3"); await (await profileStore<Category>(p.id, "categories")).put(cat("g", "Groceries"));
+    await (await profileStore<Budget>(p.id, "budgets")).put({ id: "g", categoryId: "g", period: "monthly", amount: 3000_00 });
+    const ts = await profileStore<Tx>(p.id, "transactions");
+    await ts.put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Groceries", description: "", amount: 300_00, createdAt: "1" });
+    await ts.put({ id: "2", date: addDays(today(), 1), type: "expense", accountId: "x", category: "Groceries", description: "", amount: 450_00, createdAt: "1" });
+    const { box, root } = await mount(p.id);
+    await vi.waitFor(() => expect(row(box, "Groceries")).toBeTruthy());
+    expect(strip(row(box, "Groceries").textContent)).toContain("300,00");
+    expect(strip(row(box, "Groceries").textContent)).not.toContain("750,00");
+    expect(strip(box.querySelector('[data-total="expense"]')!.textContent)).toContain("300,00");
+    root.unmount();
+  });
   it("sets a budget for a subcategory and shows when it is exceeded", async () => {
     const p = await createProfile("BV2"); const cs = await profileStore<Category>(p.id, "categories"); await cs.put(cat("m", "Meat"));
     await (await profileStore<Tx>(p.id, "transactions")).put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Meat", description: "", amount: 300_00, createdAt: "1" });
@@ -63,6 +76,7 @@ describe("categories", () => {
     await vi.waitFor(async () => expect((await loadAll(p.id)).cats.map(c => c.name)).toContain("Rent"));
     await press(box, "Add category"); expect(box.querySelector(".err")!.textContent).toContain("Enter a name");
     await type(box.querySelector('.form input') as HTMLInputElement, "rent"); await press(box, "Add category"); expect(box.querySelector(".err")!.textContent).toContain("already exists");
+    expect((box.querySelector(".form input") as HTMLInputElement).value).toBe("rent");   // keep what was typed so it can be fixed
     let d = await loadAll(p.id); const order = (n: string) => d.cats.find(c => c.name === n)!.order; expect(order("Eggs")).toBeLessThan(order("Meat"));
     await aria(box, "Move Meat up"); d = await loadAll(p.id); expect(order("Meat")).toBeLessThan(order("Eggs"));
     const rent = d.cats.find(c => c.name === "Rent")!, groc = d.cats.find(c => c.name === "Groceries")!;

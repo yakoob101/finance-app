@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatRand } from "../core/money";
-import type { Item, Kind, Valuation } from "../core/model";
+import type { Item, Kind, Planned, Valuation } from "../core/model";
 import { balanceOn, netWorthTx, postings, type Tx } from "../core/transactions";
 import { typeLabel } from "../core/templates";
 import { renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
@@ -16,7 +16,7 @@ import { Overview } from "./Overview";
 import { Tutorial } from "./Tutorial";
 
 
-function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; reload: () => void }) {
+function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; plans: Planned[]; reload: () => void }) {
   const [open, setOpen] = useState(false), [d, setD] = useState(today()), [v, setV] = useState(""), [err, setErr] = useState("");
   const [renaming, setRenaming] = useState(false), [nm, setNm] = useState(item.name), [nmErr, setNmErr] = useState("");
   const saveName = async () => {
@@ -36,7 +36,7 @@ function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; a
       const e = postings(t).filter(p => p.accountId === item.id).reduce((s, p) => s + p.delta, 0) * sign;
       return { key: t.id, date: t.date, at: t.createdAt, what: t.type + (t.description ? `: ${t.description}` : ""), amount: `${e < 0 ? "−" : "+"}${formatRand(Math.abs(e))}`, del: "" };
     })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
-  const last = events.find(e => e.date <= today())?.date, linked = txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).length;
+  const last = events.find(e => e.date <= today())?.date, linked = txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).length, linkedPlans = plans.filter(p => p.accountId === item.id).length;
   const save = async () => {
     const n = tryRand(v);
     if (n === null || n < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return setErr("Enter a date and an amount like 1500 or 1 500,50.");
@@ -56,7 +56,7 @@ function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; a
         <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
       {item.kind === "asset" && <><Photos pid={pid} item={item} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
         <Depreciation currentValue={cur ?? 0} onRecord={async v => { await addValuation(pid, item.id, today(), v); reload(); }} /></details></>}
-      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?${linked ? ` This also deletes ${linked} linked transaction${linked === 1 ? "" : "s"}.` : ""}`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
+      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?${linked ? ` This also deletes ${linked} linked transaction${linked === 1 ? "" : "s"}.` : ""}${linkedPlans ? ` This also unlinks ${linkedPlans} repeating plan${linkedPlans === 1 ? "" : "s"} that used it.` : ""}`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
     </div>}
   </li>;
 }
@@ -68,17 +68,17 @@ function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Dat
     <Intro>{kind === "asset" ? "Things you own that have value. Add each one with its value today, then record a new value whenever it changes, for example from your banking app. Bank, savings, TFSA and retirement accounts go under Accounts." : "Money you owe, such as a credit card, loan or home loan. Enter the amount you still owe today. Payments you record as transactions lower it automatically."}</Intro>
     <ItemForm kind={kind} taken={data.items.map(i => i.name)} onAdd={async i => { await addItem(pid, { kind, type: i.type, name: i.name, isAccount: i.isAccount }, today(), i.value); reload(); }} />
     {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3>{t}</h3>}
-      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} reload={reload} />)}</ul> : <p className="hint">{t === "Accounts" ? "No accounts yet. Add your bank, savings, TFSA or retirement accounts with the form above." : kind === "asset" ? "No other assets yet. Add property, a vehicle or valuables with the form above." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
+      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} plans={data.planned} reload={reload} />)}</ul> : <p className="hint">{t === "Accounts" ? "No accounts yet. Add your bank, savings, TFSA or retirement accounts with the form above." : kind === "asset" ? "No other assets yet. Add property, a vehicle or valuables with the form above." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
   </section>;
 }
 
 export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void }) {
-  const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
+  const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [loadErr, setLoadErr] = useState(""), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
   const data = loaded?.pid === pid ? loaded.data : null;
-  const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) setLoaded({ pid: p, data: d }); }); };
-  useEffect(() => { reload(); return () => { seq.current++; }; }, [pid]);
+  const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) { setLoaded({ pid: p, data: d }); setLoadErr(""); } }).catch(e => { if (n === seq.current) setLoadErr((e as Error).message || "Could not load your data."); }); };
+  useEffect(() => { auto.current = false; setTour(null); setLoadErr(""); reload(); return () => { seq.current++; }; }, [pid]);   // switching profiles starts fresh, including the tutorial
   useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
-  if (!data) return null;
+  if (!data) return loadErr ? <main className="card"><h1>My Money</h1><p className="err" role="alert">Could not load this profile's data: {loadErr}</p></main> : null;
   const me = profiles.find(p => p.id === pid)!, go = (t: Tab, s?: BudgetSub) => { setTab(t); if (s) setSub(s); };
   const closeTour = async () => { setTour(null); await patchSettings(pid, { tutorialDone: true }); reload(); };
   const labels: Record<Tab, string> = { overview: "Overview", asset: "Assets", liability: "Liabilities", transactions: "Transactions", budgets: "Budgets", projections: "Projections", rules: "Tax rules" };
@@ -88,7 +88,7 @@ export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles:
         <button className="ghost" onClick={() => setTour(0)}>Tutorial</button>
         <details className="menu"><summary>Profile options</summary><div className="menu-body">
           <button className="ghost" onClick={onNew}>New profile</button>
-          <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name); if (n?.trim()) { await renameProfile(pid, n); refresh(); } }}>Rename profile</button>
+          <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name); if (n?.trim()) { try { await renameProfile(pid, n); refresh(); } catch (e) { alert((e as Error).message); } } }}>Rename profile</button>
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
