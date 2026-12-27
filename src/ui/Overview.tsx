@@ -3,17 +3,29 @@ import { formatRand } from "../core/money";
 import { actuals, dueNow, kids, periodRange, plannedFor, rollup } from "../core/budget";
 import { addMonths } from "../core/dates";
 import { effectiveRules } from "../core/rules";
-import { netWorthTx, summarize } from "../core/transactions";
+import { balanceOn, netWorthTx, summarize } from "../core/transactions";
 import { changeSince, groupBalances } from "../core/overview";
 import type { Planned } from "../core/model";
 import { payPlan, undoPay, type Data } from "../data";
 import { G, MONTHS, Tip, today, type BudgetSub, type Tab } from "./common";
 import { RatesPanel } from "./RatesPanel";
 
-export function Overview({ pid, data, go, reload, onHideChecklist }: { pid?: string; data: Data; go: (t: Tab, sub?: BudgetSub) => void; reload?: () => void; onHideChecklist: () => void }) {
+const formatUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEnabled = true, celebrityNetWorth, darkKnightTheme = false }: { pid?: string; data: Data; go: (t: Tab, sub?: BudgetSub) => void; reload?: () => void; onHideChecklist: () => void; easterEggsEnabled?: boolean; celebrityNetWorth?: number; darkKnightTheme?: boolean }) {
   const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
+  const [moneyBills, setMoneyBills] = useState<{ id: string; kind: "money" | "rock" | "flame" | "batarang"; left: number; delay: number; rotation: number }[]>([]);
   const t = today(), rules = useMemo(() => effectiveRules(data.rules), [data.rules]);
   const nw = netWorthTx(data.items, data.vals, data.txs, t), { start, end } = periodRange("monthly", t);
+  const displayedNetWorth = celebrityNetWorth ?? nw.net;
+  const biggestAsset = data.items.filter(i => i.kind === "asset").reduce<{ name: string; value: number } | null>((best, item) => {
+    const value = balanceOn(item, data.vals, data.txs, t).expected;
+    return !best || value > best.value ? { name: item.name, value } : best;
+  }, null);
+  const biggestLiability = data.items.filter(i => i.kind === "liability").reduce<{ name: string; value: number } | null>((best, item) => {
+    const value = balanceOn(item, data.vals, data.txs, t).expected;
+    return !best || value > best.value ? { name: item.name, value } : best;
+  }, null);
   const monthTxs = data.txs.filter(x => x.date >= start && x.date <= end && x.date <= t), s = summarize(monthTxs), moneyIn = s.income + s.investmentIncome, left = moneyIn - s.expenses - s.debtPayments;
   const total = Math.max(0, nw.assets) + Math.max(0, nw.liabilities), ownPct = total ? (Math.max(0, nw.assets) / total) * 100 : 0, [y, m] = start.split("-").map(Number);
   const where = groupBalances(data.items, data.vals, data.txs, t), change = changeSince(data.items, data.vals, data.txs, addMonths(t, -1), t);
@@ -33,6 +45,14 @@ export function Overview({ pid, data, go, reload, onHideChecklist }: { pid?: str
   const due = data.planned.filter(p => data.items.some(i => i.id === p.accountId)).map(p => ({ p, d: dueNow(p, t) })).filter(x => x.d.length);
   const pay = async (p: Planned) => { if (!pid) return; try { const r = await payPlan(pid, p, data.cats, t); setPaid({ plan: p, txId: r.txId }); setPayErr(""); reload?.(); } catch (e) { setPayErr((e as Error).message); } };
   const undo = async () => { if (!pid || !paid) return; await undoPay(pid, paid.plan, paid.txId); setPaid(null); reload?.(); };
+  const dropMoney = () => {
+    if (!easterEggsEnabled) return;
+    const kind: "money" | "rock" | "flame" | "batarang" = darkKnightTheme ? "batarang" : displayedNetWorth > 0 ? "money" : displayedNetWorth < 0 ? "flame" : "rock";
+    const batch = Array.from({ length: 18 }, (_, i) => ({ id: `${kind}-${Date.now()}-${i}-${Math.random()}`, kind, left: 3 + Math.random() * 94, delay: Math.random() * 350, rotation: -25 + Math.random() * 50 }));
+    setMoneyBills(current => [...current, ...batch]);
+    const ids = new Set(batch.map(bill => bill.id));
+    window.setTimeout(() => setMoneyBills(current => current.filter(bill => !ids.has(bill.id))), 2200);
+  };
 
   return <div>
     {(due.length > 0 || paid) && <section className="panel due"><h3>Payments due</h3>
@@ -42,14 +62,21 @@ export function Overview({ pid, data, go, reload, onHideChecklist }: { pid?: str
       <button className="ghost" onClick={() => go("budgets", "recurring")}>See all repeating payments</button></section>}
 
     <section className="panel networth">
+      {moneyBills.map(bill => <span className={`money-bill ${bill.kind}`} key={bill.id} style={{ left: `${bill.left}%`, animationDelay: `${bill.delay}ms`, rotate: `${bill.rotation}deg` }} aria-hidden="true">{bill.kind === "money" ? "$" : bill.kind === "rock" ? "🪨" : bill.kind === "flame" ? "🔥" : ""}</span>)}
       <p className="label"><Tip t={G.netWorth}>Net worth</Tip> today</p>
-      <p className={"big" + (nw.net < 0 ? " neg" : "")}>{formatRand(nw.net)}</p>
+      <button className={"big networth-trigger" + (celebrityNetWorth !== undefined ? " celebrity-networth" : displayedNetWorth < 0 ? " neg" : "")} type="button" aria-label="Drop money" onClick={dropMoney}>{celebrityNetWorth !== undefined ? formatUsd.format(celebrityNetWorth) : formatRand(displayedNetWorth)}</button>
       {total ? <><p className="plain">You own {formatRand(nw.assets)} and owe {formatRand(nw.liabilities)}.</p>
         <div className="ownbar" role="img" aria-label={`You own ${formatRand(nw.assets)} and owe ${formatRand(nw.liabilities)}`}><div className="own" style={{ width: `${ownPct}%` }} /><div className="owe" style={{ width: `${100 - ownPct}%` }} /></div></>
         : <p className="plain">Add what you own and what you owe to see your net worth here.</p>}
       {change && change.change !== 0 && <p className="changeline" data-change>{change.change > 0 ? <b className="good">Up {formatRand(change.change)}</b> : <b className="bad">Down {formatRand(-change.change)}</b>} in the last month{change.skipped ? `, not counting ${change.skipped} ${change.skipped === 1 ? "item" : "items"} added since` : ""}.</p>}
       <div className="pair"><button className="linkcard own" onClick={() => go("asset")}><span><Tip t={G.assets}>What you own</Tip></span><b>{formatRand(nw.assets)}</b><small>See and update your assets</small></button>
         <button className="linkcard owe" onClick={() => go("liability")}><span><Tip t={G.liabilities}>What you owe</Tip></span><b>{formatRand(nw.liabilities)}</b><small>See and update your liabilities</small></button></div>
+      {biggestAsset || biggestLiability ? <div className="pair biggest-pair">
+        {biggestAsset ? <button className="linkcard own biggest-asset" onClick={() => go("asset")}><span>Biggest asset</span><b className="biggest-asset-name">{biggestAsset.name}</b><span className="biggest-asset-value">{formatRand(biggestAsset.value)} <small>current value</small></span></button>
+          : <div className="linkcard own biggest-asset"><span>Biggest asset</span><b className="biggest-asset-empty">BROKE MF</b></div>}
+        {biggestLiability ? <button className="linkcard owe biggest-liability" onClick={() => go("liability")}><span>Biggest liability</span><b className="biggest-liability-name">{biggestLiability.name}</b><span className="biggest-liability-value">{formatRand(biggestLiability.value)} <small>current amount owed</small></span></button>
+          : <div className="linkcard owe biggest-liability"><span>Biggest liability</span><b className="biggest-liability-empty">DEBT FREEE</b></div>}
+      </div> : <p className="biggest-empty-message" role="status">DID u just enter nothing during setup? :(</p>}
       <div className="toolbar"><button onClick={() => go("transactions")}>Add a transaction</button><button className="ghost" onClick={() => go("asset")}>Update a balance</button></div>
     </section>
 

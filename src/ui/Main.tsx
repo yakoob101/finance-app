@@ -15,6 +15,16 @@ import { G, Tip, ItemForm, Intro, today, tryRand, localDay, type BudgetSub, type
 import { Overview } from "./Overview";
 import { Tutorial } from "./Tutorial";
 
+const CELEBRITY_NET_WORTH_USD: Record<string, number> = {
+  "warren buffet": 149_000_000_000,
+  "bill gates": 108_000_000_000,
+  "elon musk": 500_000_000_000,
+  "jeff bezos": 235_000_000_000,
+  "mark zuckerberg": 250_000_000_000,
+};
+const CELEBRITY_NAMES = new Set(Object.keys(CELEBRITY_NET_WORTH_USD));
+const DARK_KNIGHT_NAMES = new Set(["batman", "dark knight", "bruce wayne"]);
+const originalProfileNameKey = (id: string) => `easter-eggs-original-name:${id}`;
 
 function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; plans: Planned[]; reload: () => void }) {
   const [open, setOpen] = useState(false), [d, setD] = useState(today()), [v, setV] = useState(""), [err, setErr] = useState("");
@@ -72,7 +82,7 @@ function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Dat
   </section>;
 }
 
-export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void }) {
+export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggleEasterEggs }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void; easterEggsEnabled?: boolean; onToggleEasterEggs?: () => void | Promise<void> }) {
   const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [loadErr, setLoadErr] = useState(""), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
   const data = loaded?.pid === pid ? loaded.data : null;
   const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) { setLoaded({ pid: p, data: d }); setLoadErr(""); } }).catch(e => { if (n === seq.current) setLoadErr((e as Error).message || "Could not load your data."); }); };
@@ -80,18 +90,21 @@ export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles:
   useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
   if (!data) return loadErr ? <main className="card"><h1>My Money</h1><p className="err" role="alert">Could not load this profile's data: {loadErr}</p></main> : null;
   const me = profiles.find(p => p.id === pid)!, go = (t: Tab, s?: BudgetSub) => { setTab(t); if (s) setSub(s); };
+  const celebrityNetWorth = easterEggsEnabled ? CELEBRITY_NET_WORTH_USD[me.name.trim().toLowerCase()] : undefined;
+  const darkKnightTheme = easterEggsEnabled && DARK_KNIGHT_NAMES.has(me.name.trim().toLowerCase());
   const closeTour = async () => { setTour(null); await patchSettings(pid, { tutorialDone: true }); reload(); };
   const labels: Record<Tab, string> = { overview: "Overview", asset: "Assets", liability: "Liabilities", transactions: "Transactions", budgets: "Budgets", projections: "Projections", rules: "Tax rules" };
-  return <div className={"app" + (tour !== null ? " touring" : "")} data-tab={tab}>
+  return <div className={"app" + (tour !== null ? " touring" : "")} data-tab={tab} data-theme={darkKnightTheme ? "dark-knight" : undefined}>
     <header className="appbar"><div className="brand"><b>My Money</b><small>Private. Stored only on this device.</small></div>
       <div className="tools"><label><span className="sr">Profile</span><select value={pid} onChange={async e => { await setActiveProfile(e.target.value); refresh(); }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        {onToggleEasterEggs && <button className="egg-toggle" type="button" data-enabled={easterEggsEnabled} aria-pressed={easterEggsEnabled} aria-label={`${easterEggsEnabled ? "Disable" : "Enable"} Easter eggs`} title={`${easterEggsEnabled ? "Disable" : "Enable"} Easter eggs`} onClick={onToggleEasterEggs}><span className="egg-symbol" aria-hidden="true" /></button>}
         <button className="ghost" onClick={() => setTour(0)}>Tutorial</button>
         <details className="menu"><summary>Profile options</summary><div className="menu-body">
           <button className="ghost" onClick={onNew}>New profile</button>
-          <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name); if (n?.trim()) { try { await renameProfile(pid, n); refresh(); } catch (e) { alert((e as Error).message); } } }}>Rename profile</button>
+          <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name), clean = n?.trim(); if (clean) { try { const wasCelebrity = CELEBRITY_NAMES.has(me.name.trim().toLowerCase()), isCelebrity = CELEBRITY_NAMES.has(clean.toLowerCase()); if (isCelebrity && !wasCelebrity) localStorage.setItem(originalProfileNameKey(pid), me.name); else if (!isCelebrity) localStorage.removeItem(originalProfileNameKey(pid)); await renameProfile(pid, clean); refresh(); } catch (e) { alert((e as Error).message); } } }}>Rename profile</button>
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
-    {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
+    {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
     {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} />}
     {tab === "budgets" && <Budgets key={pid} pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
     {tab === "projections" && <Projections key={pid} pid={pid} data={data} reload={reload} />}

@@ -22,7 +22,7 @@ npm run build
 
 ## Easter eggs
 
-These hidden extras were in the phase 8.1 build.
+These hidden extras are built into the app.
 
 - **“67” highlight** — any visible text containing a `6` followed by a `7` (with or without a space, such as R67 or R1 267,00) has the 6 and 7 coloured pink. In the Dark Knight theme they turn grey instead. Typed input fields are not affected.
 - **Celebrity net worth** — name a profile one of these (not case-sensitive) to show that person’s net worth in US dollars instead of your own on the Overview:
