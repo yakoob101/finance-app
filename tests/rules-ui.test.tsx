@@ -27,6 +27,9 @@ describe("the rules list", () => {
     const p = await createProfile("R1"); const { box, root } = await mount(p.id);
     expect(box.querySelectorAll(".rule").length).toBe(BUILTIN_RULES.length);
     const tfsa = rule(box, "tfsa.annual_limit"); expect(strip(tfsa.textContent)).toContain("46000,00"); expect(tfsa.textContent).toContain("Verified from an official source"); expect(tfsa.textContent).toContain("Last checked"); expect(tfsa.textContent).toContain("2026-10-28");
+    const tip = tfsa.querySelector(".rt .tip")?.getAttribute("data-tip")!;
+    expect(tip).toContain("Who it applies to: Tax-free savings (TFSA)");
+    expect(tip).toContain("What it does: Add up everything");
     const link = tfsa.querySelector("a")!; expect(link.getAttribute("href")).toMatch(/^https:\/\/www\.sars\.gov\.za\//); expect(link.getAttribute("target")).toBe("_blank"); expect(link.getAttribute("rel")).toContain("noopener");
     const fees = rule(box, "tfsa.fees"); expect(fees.textContent).toContain("Not verified"); expect(fees.textContent).toContain("could not verify"); expect(fees.querySelector("a")).toBeNull();
     expect(box.querySelector(".rules-summary")!.textContent).toMatch(/\d+ verified/); expect(box.textContent).toContain("not tax or financial advice");

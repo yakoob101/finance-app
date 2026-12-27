@@ -3,6 +3,7 @@ import { formatRand, parseRand, toPlain, type Cents } from "../core/money";
 import { taxYear } from "../core/dates";
 import type { ProjectionSettings } from "../core/model";
 import { effectiveRules } from "../core/rules";
+import { BUILTIN_RATES } from "../core/market";
 import { balanceOn } from "../core/transactions";
 import { ageAtYearEnd, paidInto } from "../core/taxcheck";
 import { ACCOUNT_TYPES, SCENARIOS, compare, toToday, type AccountResult, type AccountType, type Fees, type Freq, type Person, type Scenario } from "../core/projection";
@@ -59,7 +60,7 @@ export function Projections({ pid, data }: { pid: string; data: Data; reload: ()
   const inflation = infl ?? 0, show = (v: Cents) => (mode === "real" ? toToday(v, inflation, years) : v);
   const max = results ? Math.max(1, ...results.flatMap(r => SCENARIOS.map(s => show(r.by[s].afterTax)))) : 1;
   const chosen = results?.find(r => r.type === pick.type) ?? results?.[0], detail = chosen?.by[pick.scen];
-  const assets = items.filter(i => i.kind === "asset"), missingAll = [...new Set(results?.flatMap(r => SCENARIOS.flatMap(s => r.by[s].missing)) ?? [])];
+  const assets = items.filter(i => i.kind === "asset" && !i.soldAt), missingAll = [...new Set(results?.flatMap(r => SCENARIOS.flatMap(s => (r.by[s].taxIncluded ? [] : r.by[s].missing))) ?? [])];
 
   return <section><h2>Projections</h2>
     <Intro>See how your savings could grow over time. You choose the returns, fees and inflation, and the app adds the tax rules. Three scenarios show a range of outcomes, not one number. <b>This is not a forecast.</b> Real returns can be lower than your conservative case.</Intro>
@@ -82,7 +83,8 @@ export function Projections({ pid, data }: { pid: string; data: Data; reload: ()
       {SCENARIOS.map(s => <label key={s}>{SCEN_LABEL[s]} return (% a year)<input inputMode="decimal" aria-label={`${SCEN_LABEL[s]} return`} value={ps.rates[s]} onChange={e => set({ rates: { ...ps.rates, [s]: e.target.value } })} /></label>)}
       <label><Tip t="How fast prices rise each year. It shrinks what future rand can buy. It only changes the 'today's money' figures.">Inflation (% a year)</Tip><input inputMode="decimal" value={ps.inflation} onChange={e => set({ inflation: e.target.value })} /><small className="fh">Blank means none, so today's money equals future rand.</small></label>
     </div>
-    <button type="button" className="ghost" onClick={() => set({ rates: { conservative: "5", middle: "8", optimistic: "11" } })}>Fill in example returns (5%, 8%, 11%). Examples only, not a forecast.</button>
+    <button type="button" className="ghost" onClick={() => set({ rates: { conservative: "5", middle: "8", optimistic: "11" }, inflation: String(BUILTIN_RATES.cpi.value * 100) })}>Fill in example returns (5%, 8%, 11%) and latest SA inflation ({pct(BUILTIN_RATES.cpi.value)}).</button>
+    <p className="hint">Uses the latest built-in South African CPI: {pct(BUILTIN_RATES.cpi.value)} ({BUILTIN_RATES.cpi.period}). Examples only, not a forecast.</p>
 
     <h3>3. Accounts to compare</h3>
     <fieldset className="picks">{ACCOUNT_TYPES.map(a => <label key={a} className="pickrow"><input type="checkbox" checked={ps.accounts.includes(a)} onChange={() => toggle(a)} /><span><b>{LABEL[a]}</b><small className="fh">{DESC[a]}</small></span></label>)}</fieldset>
@@ -97,8 +99,8 @@ export function Projections({ pid, data }: { pid: string; data: Data; reload: ()
 
     {results && <>
       <h3>Results</h3>
-      <div className="toolbar" role="group" aria-label="How to show amounts"><button className={mode === "nominal" ? "" : "ghost"} aria-pressed={mode === "nominal"} onClick={() => setMode("nominal")}>Future rand</button>
-        <button className={mode === "real" ? "" : "ghost"} aria-pressed={mode === "real"} onClick={() => setMode("real")}>In today's money</button></div>
+      <div className="toolbar" role="group" aria-label="How to show amounts"><button className={mode === "nominal" ? "" : "ghost"} aria-pressed={mode === "nominal"} onClick={() => setMode("nominal")}><Tip t="The amount you may have in the future, without adjusting for rising prices.">Future rand</Tip></button>
+        <button className={mode === "real" ? "" : "ghost"} aria-pressed={mode === "real"} onClick={() => setMode("real")}><Tip t="What that future amount could buy in today's prices, after adjusting for inflation.">In today's money</Tip></button></div>
       <p className="hint">After {years} {years === 1 ? "year" : "years"}, after fees and tax, {mode === "real" ? `in today's money (adjusted for ${pct(inflation)} a year inflation)${infl === null ? ". You left inflation blank, so these equal future rand" : ""}` : "in future rand, not adjusted for inflation"}. You pay in {formatRand(results[0].by.middle.contributed + results[0].by.middle.start)} in total{results.some(r => r.by.middle.capped > 0) ? " (less in a TFSA, which has limits)" : ""}.</p>
       <div className="wide"><table className="proj"><thead><tr><th>Account</th>{SCENARIOS.map(s => <th key={s}>{SCEN_LABEL[s]}<small className="muted"> {pct(rates[s]!)} a year</small></th>)}</tr></thead><tbody>
         {results.map(r => <tr key={r.type}><th scope="row">{LABEL[r.type]}</th>{SCENARIOS.map(s => { const x = r.by[s], v = show(x.afterTax);

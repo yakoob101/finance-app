@@ -34,7 +34,7 @@ export const CATEGORY_TEMPLATES: CatTemplate[] = [
   { name: "Salary", kind: "income", children: [] }, { name: "Side income", kind: "income", children: ["Freelance", "Sales"] },
   { name: "Gifts & allowances", kind: "income", children: [] }, { name: "Interest & investments", kind: "income", children: [] },
 ];
-export interface PlanTemplate { name: string; kind: "expense" | "income"; frequency: "weekly" | "monthly" | "annual"; category: string }
+export interface PlanTemplate { name: string; kind: "expense" | "income"; frequency: "once-off" | "weekly" | "monthly" | "annual"; category: string }
 /** Starting points for the plan form. You still enter the amount, date and account. */
 export const PLAN_TEMPLATES: PlanTemplate[] = [
   { name: "Rent or bond", kind: "expense", frequency: "monthly", category: "Rent or bond" }, { name: "Groceries", kind: "expense", frequency: "weekly", category: "Groceries" },

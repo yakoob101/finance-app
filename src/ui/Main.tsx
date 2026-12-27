@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { formatRand } from "../core/money";
-import type { Item, Kind, Planned, Valuation } from "../core/model";
+import { isLiquidItem, type Item, type Kind, type Planned, type Valuation } from "../core/model";
 import { balanceOn, netWorthTx, postings, type Tx } from "../core/transactions";
 import { typeLabel } from "../core/templates";
-import { renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
-import { loadAll, addItem, addValuation, deleteItem, deleteValuation, patchSettings, renameItem, type Data } from "../data";
+import { profileStore, renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
+import { loadAll, addItem, addValuation, deleteItem, deleteValuation, patchSettings, renameItem, sellAsset, type Data } from "../data";
 import { Transactions } from "./Transactions";
 import { Budgets } from "./Budgets";
 import { Rules } from "./Rules";
@@ -26,8 +26,9 @@ const CELEBRITY_NAMES = new Set(Object.keys(CELEBRITY_NET_WORTH_USD));
 const DARK_KNIGHT_NAMES = new Set(["batman", "dark knight", "bruce wayne"]);
 const originalProfileNameKey = (id: string) => `easter-eggs-original-name:${id}`;
 
-function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; plans: Planned[]; reload: () => void }) {
+function Row({ pid, item, all, vals, txs, photos, plans, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; photos: NonNullable<Data["photos"]>; plans: Planned[]; reload: () => void }) {
   const [open, setOpen] = useState(false), [d, setD] = useState(today()), [v, setV] = useState(""), [err, setErr] = useState("");
+  const [selling, setSelling] = useState(false), [saleAmount, setSaleAmount] = useState(""), [saleAccount, setSaleAccount] = useState(""), [saleIncome, setSaleIncome] = useState(false), [saleErr, setSaleErr] = useState("");
   const [renaming, setRenaming] = useState(false), [nm, setNm] = useState(item.name), [nmErr, setNmErr] = useState("");
   const saveName = async () => {
     const n = nm.trim();
@@ -37,6 +38,7 @@ function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: 
     setRenaming(false); setNmErr(""); reload();
   };
   const mine = vals.filter(x => x.itemId === item.id);
+  const photo = photos.find(p => p.itemId === item.id);
   const bal = balanceOn(item, vals, txs, today()), cur = mine.length ? bal.expected : null;
   const sign = item.kind === "asset" ? 1 : -1;
   // Everything that changed this item: recorded values and transactions, with the date it applies to and the day it was entered.
@@ -48,23 +50,39 @@ function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: 
     })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
   const last = events.find(e => e.date <= today())?.date, linked = txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).length, linkedPlans = plans.filter(p => p.accountId === item.id).length;
   const save = async () => {
+    if (item.soldAt) return;
     const n = tryRand(v);
     if (n === null || n < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return setErr("Enter a date and an amount like 1500 or 1 500,50.");
     await addValuation(pid, item.id, d, n); setV(""); setErr(""); reload();
   };
+  const sell = async () => {
+    const n = tryRand(saleAmount);
+    if (n === null || n <= 0) return setSaleErr("Enter sale proceeds above R0.");
+    if (!saleAccount) return setSaleErr("Choose the account to receive the sale proceeds.");
+    try {
+      await sellAsset(pid, item.id, saleAccount, n, today(), saleIncome);
+      setSelling(false); setSaleAmount(""); setSaleAccount(""); setSaleIncome(false); setSaleErr(""); reload();
+    } catch (e) { setSaleErr((e as Error).message); }
+  };
   return <li className="item">
-    <div className="top"><div><b>{item.name}</b><small>{typeLabel(item.type)}</small>{last && <small>Last change {last}</small>}{bal.activity !== 0 && <small>Recorded {formatRand(bal.base)}, transactions {bal.activity > 0 ? "+" : "−"}{formatRand(Math.abs(bal.activity))}</small>}</div><strong>{cur === null ? "—" : formatRand(cur)}</strong>
+    <div className="top"><div className="asset-heading">{photo && <img className="asset-photo" src={photo.dataUrl} alt="" />}<span><b>{item.name}</b><small>{typeLabel(item.type)}</small>{item.soldAt && <small>Sold {item.soldAt}</small>}{last && <small>Last change {last}</small>}{bal.activity !== 0 && <small>Recorded {formatRand(bal.base)}, transactions {bal.activity > 0 ? "+" : "−"}{formatRand(Math.abs(bal.activity))}</small>}</span></div><strong>{cur === null ? "—" : formatRand(cur)}</strong>
+      {item.kind === "asset" && !item.soldAt && <button className="ghost" onClick={() => { setSelling(!selling); setSaleErr(""); }}>{selling ? "Cancel sale" : "Sell asset"}</button>}
       <button className="ghost" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "Close" : "Update value / history"}</button></div>
+    {selling && <div className="form inline"><label>Sold for (R)<input inputMode="decimal" value={saleAmount} onChange={e => setSaleAmount(e.target.value)} /></label>
+      <label>Put proceeds into<select value={saleAccount} onChange={e => setSaleAccount(e.target.value)}><option value="">Choose a liquid account</option>{all.filter(i => i.id !== item.id && isLiquidItem(i)).map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+      <label className="toggle-field"><input type="checkbox" checked={saleIncome} onChange={e => setSaleIncome(e.target.checked)} />Count this sale as income</label>
+      <span><button onClick={sell}>Complete sale</button> <button className="ghost" onClick={() => setSelling(false)}>Cancel</button></span>{saleErr && <p className="err" role="alert">{saleErr}</p>}</div>}
     {open && <div className="detail">
       <div className="renamebar">{renaming ? <div className="renameform"><label>New name<input value={nm} maxLength={80} onChange={e => setNm(e.target.value)} onKeyDown={e => e.key === "Enter" && saveName()} /></label><span><button onClick={saveName}>Save name</button> <button className="ghost" onClick={() => { setRenaming(false); setNmErr(""); }}>Cancel</button></span></div>
         : <button className="ghost" onClick={() => { setNm(item.name); setNmErr(""); setRenaming(true); }}>Rename</button>}{nmErr && <p className="err" role="alert">{nmErr}</p>}</div>
-      <div className="form inline"><label><Tip t={G.valuation}>Date</Tip><input type="date" value={d} onChange={e => setD(e.target.value)} /></label>
+      {!item.soldAt && <><div className="form inline"><label><Tip t={G.valuation}>Date</Tip><input type="date" value={d} onChange={e => setD(e.target.value)} /></label>
         <label>New {item.kind === "asset" ? "value" : "amount owed"} (R)<input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} /></label>
-        <button onClick={save}>Save value</button></div>{err && <p className="err" role="alert">{err}</p>}
+        <button onClick={save}>Save value</button></div>{err && <p className="err" role="alert">{err}</p>}</>}
       <p className="hint">Saving a value sets a new starting point, for example from your bank statement. Transactions entered after it are added on top. "Entered" is the day you typed it in.</p>
+      {!item.soldAt && <label className="toggle-field"><input type="checkbox" checked={isLiquidItem(item)} onChange={async e => { await (await profileStore<Item>(pid, "accounts")).put({ ...item, liquid: e.target.checked }); reload(); }} />Liquid / available for transactions</label>}
       <div className="wide"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Entered</th><th></th></tr></thead><tbody>{events.map(e => <tr key={e.key}><td>{e.date}</td><td>{e.what}</td><td>{e.amount}</td><td>{localDay(e.at)}</td>
         <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
-      {item.kind === "asset" && <><Photos pid={pid} item={item} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
+      {item.kind === "asset" && !item.soldAt && <><Photos pid={pid} item={item} onChange={reload} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
         <Depreciation currentValue={cur ?? 0} onRecord={async v => { await addValuation(pid, item.id, today(), v); reload(); }} /></details></>}
       <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?${linked ? ` This also deletes ${linked} linked transaction${linked === 1 ? "" : "s"}.` : ""}${linkedPlans ? ` This also unlinks ${linkedPlans} repeating plan${linkedPlans === 1 ? "" : "s"} that used it.` : ""}`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
     </div>}
@@ -73,12 +91,14 @@ function Row({ pid, item, all, vals, txs, plans, reload }: { pid: string; item: 
 
 function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Data; reload: () => void }) {
   const items = data.items.filter(i => i.kind === kind);
-  const sections = kind === "asset" ? [["Accounts", items.filter(i => i.isAccount)], ["Other assets", items.filter(i => !i.isAccount)]] as const : [["Liabilities", items]] as const;
+  const activeItems = items.filter(i => !i.soldAt), soldItems = items.filter(i => i.soldAt);
+  const sections = kind === "asset" ? [["Liquid assets", activeItems.filter(isLiquidItem)], ["Non-liquid assets", activeItems.filter(i => !isLiquidItem(i))]] as const : [["Liabilities", items]] as const;
   return <section><h2>{kind === "asset" ? <Tip t={G.assets}>Assets</Tip> : <Tip t={G.liabilities}>Liabilities</Tip>}</h2>
-    <Intro>{kind === "asset" ? "Things you own that have value. Add each one with its value today, then record a new value whenever it changes, for example from your banking app. Bank, savings, TFSA and retirement accounts go under Accounts." : "Money you owe, such as a credit card, loan or home loan. Enter the amount you still owe today. Payments you record as transactions lower it automatically."}</Intro>
-    <ItemForm kind={kind} taken={data.items.map(i => i.name)} onAdd={async i => { await addItem(pid, { kind, type: i.type, name: i.name, isAccount: i.isAccount }, today(), i.value); reload(); }} />
-    {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3>{t}</h3>}
-      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} plans={data.planned} reload={reload} />)}</ul> : <p className="hint">{t === "Accounts" ? "No accounts yet. Add your bank, savings, TFSA or retirement accounts with the form above." : kind === "asset" ? "No other assets yet. Add property, a vehicle or valuables with the form above." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
+    <Intro>{kind === "asset" ? "Things you own that have value. Choose whether each item is liquid and available for transactions. Add its value today, then record a new value whenever it changes." : "Money you owe, such as a credit card, loan or home loan. Choose whether the item is available for transactions. Enter the amount you still owe today; payments you record as transactions lower it automatically."}</Intro>
+    <ItemForm kind={kind} taken={data.items.map(i => i.name)} onAdd={async i => { await addItem(pid, { kind, type: i.type, name: i.name, isAccount: i.isAccount, liquid: i.liquid }, today(), i.value); reload(); }} />
+    {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3><Tip t={t === "Liquid assets" ? "Liquid means easy to turn into cash or spend." : "Non-liquid means not easy to turn into cash or spend."}>{t}</Tip></h3>}
+      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={data.photos ?? []} plans={data.planned} reload={reload} />)}</ul> : <p className="hint">{kind === "asset" ? t === "Liquid assets" ? "No liquid assets yet. Add cash, a bank account or savings, or mark an item as liquid." : "No non-liquid assets yet. Add property, a vehicle or valuables." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
+    {kind === "asset" && soldItems.length > 0 && <details className="sub"><summary>Sold assets ({soldItems.length})</summary><ul className="items">{soldItems.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={data.photos ?? []} plans={data.planned} reload={reload} />)}</ul></details>}
   </section>;
 }
 

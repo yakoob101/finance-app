@@ -50,7 +50,7 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
       const p = await createProfile(name); id = p.id;
       const s: Settings = { id: "settings", name: name.trim(), birthMonth: Number(bm), birthYear: Number(by), incomeAmount: tryRand(inc) ?? 0, incomePeriod: per };
       await (await profileStore<Settings>(p.id, "settings")).put(s);
-      for (const x of list) await addItem(p.id, { kind: x.kind, type: x.type, name: x.name, isAccount: x.isAccount }, today(), x.value);
+      for (const x of list) await addItem(p.id, { kind: x.kind, type: x.type, name: x.name, isAccount: x.isAccount, liquid: x.liquid }, today(), x.value);
       await (await profileStore<Planned>(p.id, "recurring")).putMany(planned);
       await setActiveProfile(p.id);
     } catch (e) {

@@ -61,6 +61,20 @@ describe("projections screen", () => {
     expect(nominal).toBe(strip(formatRand(want))); expect(real).toBe(strip(formatRand(toToday(want, 0.05, 10)))); expect(real).not.toBe(nominal);
     expect(box.textContent).toContain("adjusted for 5% a year inflation"); root.unmount();
   });
+  it("fills the latest built-in South African CPI with the example returns", async () => {
+    const p = await createProfile("P-inflation"); const { box, root } = await mount(p.id);
+    await press(box, /^Fill in example returns/);
+    expect(field(box, "Inflation").value).toBe("4.5");
+    expect(box.textContent).toContain("latest built-in South African CPI: 4.5%");
+    expect(box.textContent).toContain("September 2026, released 21 Oct 2026");
+    root.unmount();
+  });
+  it("explains future rand and today's money on hover and keyboard focus", async () => {
+    const p = await createProfile("P-hover"); const { box, root } = await mount(p.id); await fill(box);
+    expect([...box.querySelectorAll(".tip")].find(el => el.textContent === "Future rand")?.getAttribute("data-tip")).toContain("without adjusting for rising prices");
+    expect([...box.querySelectorAll(".tip")].find(el => el.textContent === "In today's money")?.getAttribute("data-tip")).toContain("after adjusting for inflation");
+    root.unmount();
+  });
   it("shows lower results when you enter fees, and lists every assumption", async () => {
     const p = await createProfile("P5"); const { box, root } = await mount(p.id); await fill(box);
     const before = cells(box, "Tax-free savings account (TFSA)")[1]; expect(box.textContent).toContain("No fees entered");

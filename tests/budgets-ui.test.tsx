@@ -54,13 +54,19 @@ describe("budget vs actual", () => {
   });
   it("sets a budget for a subcategory and shows when it is exceeded", async () => {
     const p = await createProfile("BV2"); const cs = await profileStore<Category>(p.id, "categories"); await cs.put(cat("m", "Meat"));
-    await (await profileStore<Tx>(p.id, "transactions")).put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Meat", description: "", amount: 300_00, createdAt: "1" });
+    await (await profileStore<Tx>(p.id, "transactions")).put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Meat", description: "Butcher", amount: 300_00, createdAt: "1" });
     const { box, root } = await mount(p.id);
     await vi.waitFor(() => expect(row(box, "Meat")).toBeTruthy());
-    await act(async () => { (row(box, "Meat").querySelector("button:last-child") as HTMLButtonElement).click(); });
+    await act(async () => { ([...row(box, "Meat").querySelectorAll("button")].find(b => b.textContent === "Set budget") as HTMLButtonElement).click(); });
     await type(box.querySelector('label input[inputmode="decimal"]') as HTMLInputElement, "200"); await press(box, "Save");
     await vi.waitFor(() => expect(strip(row(box, "Meat").textContent)).toContain("OverbyR100,00"));
     expect(row(box, "Meat").querySelector(".over")).toBeTruthy();
+    await press(box, "Show expenses");
+    expect(box.textContent).toContain("Butcher");
+    await press(box, "Remove");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(0));
+    await press(box, "Remove budget");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).budgets).toHaveLength(0));
     root.unmount();
   });
 });
@@ -100,9 +106,9 @@ describe("recurring plans", () => {
   };
   it("is not spending until you press Pay now", async () => {
     const p = await setup("Rec", [{ startDate: addDays(today(), -1) }]); const { box, root } = await mount(p.id);
-    await vi.waitFor(() => expect(btn(box, /^Recurring \(1 due\)/)).toBeTruthy());
+    await vi.waitFor(() => expect(btn(box, /^Add income\/expense \(1 due\)/)).toBeTruthy());
     expect((await loadAll(p.id)).txs).toHaveLength(0);
-    await press(box, /^Recurring/); await vi.waitFor(() => expect(box.textContent).toContain("Due now"));
+    await press(box, /^Add income\/expense/); await vi.waitFor(() => expect(box.textContent).toContain("Due now"));
     expect((await loadAll(p.id)).txs).toHaveLength(0);                                   // still nothing spent
     await press(box, "Pay now");
     await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(1));
@@ -112,18 +118,18 @@ describe("recurring plans", () => {
   });
   it("can skip a due payment without recording anything", async () => {
     const p = await setup("Rec2", [{ startDate: addDays(today(), -2) }]); const { box, root } = await mount(p.id);
-    await press(box, /^Recurring/); await press(box, "Skip");
+    await press(box, /^Add income\/expense/); await press(box, "Skip");
     const d = await loadAll(p.id); expect(d.txs).toHaveLength(0); expect(d.planned[0].done).toBe(1);
     root.unmount();
   });
   it("a plan without a start date or account is only a planned amount", async () => {
     const p = await setup("Rec3", [{ startDate: undefined, accountId: undefined }]); const { box, root } = await mount(p.id);
-    await press(box, /^Recurring/); expect(box.textContent).not.toContain("Due now"); expect(box.textContent).toContain("Rent");
+    await press(box, /^Add income\/expense/); expect(box.textContent).not.toContain("Due now"); expect(box.textContent).toContain("Rent");
     root.unmount();
   });
   it("pays any expense plan instantly, even before it is due, and can undo it", async () => {
     const p = await setup("Rec4", [{ startDate: addDays(today(), 10) }]); const { box, root } = await mount(p.id);
-    await press(box, /^Recurring/); expect(box.textContent).not.toContain("Due now");
+    await press(box, /^Add income\/expense/); expect(box.textContent).not.toContain("Due now");
     await press(box, "Pay now");
     await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(1));
     let d = await loadAll(p.id); expect(d.txs[0]).toMatchObject({ type: "expense", amount: 5000_00, date: today(), categoryId: "r" }); expect(d.planned[0].done).toBe(1);
@@ -135,16 +141,16 @@ describe("recurring plans", () => {
   });
   it("resets the paid count when the frequency changes, so no due date is skipped", async () => {
     const p = await setup("Rec6", [{ startDate: addDays(today(), -1), frequency: "monthly", done: 1 }]); const { box, root } = await mount(p.id);
-    await press(box, /^Recurring/); expect(box.textContent).not.toContain("Due now");
+    await press(box, /^Add income\/expense/); expect(box.textContent).not.toContain("Due now");
     await press(box, "Edit");
     const how = [...box.querySelectorAll("label")].find(l => l.textContent!.startsWith("How often"))!.querySelector("select") as HTMLSelectElement;
     await type(how, "weekly"); await press(box, "Save changes");
     await vi.waitFor(async () => expect((await loadAll(p.id)).planned[0]).toMatchObject({ frequency: "weekly", done: 0 }));
-    expect(btn(box, /^Recurring \(1 due\)/)).toBeTruthy(); expect(box.textContent).toContain("Due now");
+    expect(btn(box, /^Add income\/expense \(1 due\)/)).toBeTruthy(); expect(box.textContent).toContain("Due now");
     root.unmount();
   });
   it("cannot pay a plan that has no account yet", async () => {
     const p = await setup("Rec5", [{ startDate: undefined, accountId: undefined }]); const { box, root } = await mount(p.id);
-    await press(box, /^Recurring/); expect(btn(box, "Pay now").disabled).toBe(true); expect((await loadAll(p.id)).txs).toHaveLength(0); root.unmount();
+    await press(box, /^Add income\/expense/); expect(btn(box, "Pay now").disabled).toBe(true); expect((await loadAll(p.id)).txs).toHaveLength(0); root.unmount();
   });
 });

@@ -16,7 +16,7 @@ export function periodRange(p: Period, anchor: ISODate): { start: ISODate; end: 
 export const shiftPeriod = (p: Period, anchor: ISODate, dir: 1 | -1): ISODate => (p === "weekly" ? addDays(anchor, 7 * dir) : addMonths(anchor, dir));
 
 /** Converts between periods using 52 weeks = 12 months. This is an approximation for display. */
-const PER_MONTH: Record<Freq, number> = { weekly: 52 / 12, monthly: 1, annual: 1 / 12 };
+const PER_MONTH: Record<Freq, number> = { "once-off": 1, weekly: 52 / 12, monthly: 1, annual: 1 / 12 };
 export const convert = (amount: Cents, from: Freq, to: Period): Cents => Math.round((amount * PER_MONTH[from]) / PER_MONTH[to]);
 
 // ---------- category tree ----------
@@ -99,12 +99,14 @@ export function plannedFor(id: string, cats: Category[], budgets: Budget[], plan
 /** The date of the k-th occurrence, counted from the start date (so a monthly plan on the 31st does not drift). */
 export function occurrence(p: Planned, k: number): ISODate | null {
   if (!p.startDate) return null;
+  if (p.frequency === "once-off") return k === 0 ? p.startDate as ISODate : null;
   return p.frequency === "weekly" ? addDays(p.startDate, 7 * k) : addMonths(p.startDate, p.frequency === "monthly" ? k : 12 * k);
 }
 /** Occurrences that have come due (oldest first) and have not been recorded or skipped yet. */
 export function dueNow(p: Planned, today: ISODate, cap = 24): ISODate[] {
   if (!p.startDate || !p.accountId) return [];
   const out: ISODate[] = [], done = p.done ?? 0;
+  if (p.frequency === "once-off") return done === 0 && p.startDate <= today ? [p.startDate as ISODate] : [];
   for (let k = done; k < done + cap; k++) { const d = occurrence(p, k)!; if (d > today) break; out.push(d); }
   return out;
 }

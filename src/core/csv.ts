@@ -1,6 +1,6 @@
 import { parseRand, toPlain } from "./money";
 import { isValidDate } from "./dates";
-import type { Category, Item } from "./model";
+import { isLiquidItem, type Category, type Item } from "./model";
 import { pathOf, resolveCategory } from "./budget";
 import { TX_TYPES, INCOME_LIKE, validateTx, flow, fromFlow, type Tx, type TxDraft, type TxType } from "./transactions";
 
@@ -63,7 +63,13 @@ export function buildImport(rows: string[][], map: ColMap, items: Item[], existi
     if (amt === 0) return fail("Amount is 0.");
     let type: TxType = amt < 0 ? "expense" : "income";
     if (map.type >= 0) { const t = cell(map.type).toLowerCase().replace(/[\s_]+/g, "-") as TxType; if (!TX_TYPES.includes(t)) return fail(`Unknown type "${cell(map.type)}".`); type = t; }
-    const look = (c: number, fallback?: string) => { const v = unsafed(cell(c)); if (!v) return { id: fallback }; const it = byName.get(v.toLowerCase()); return it ? { id: it.id } : { err: `Unknown account "${v}".` }; };
+    const look = (c: number, fallback?: string) => {
+      const v = unsafed(cell(c));
+      const it = v ? byName.get(v.toLowerCase()) : items.find(i => i.id === fallback);
+      if (v && !it) return { err: `Unknown account "${v}".` };
+      if (!it) return { id: fallback };
+      return isLiquidItem(it) ? { id: it.id } : { err: `Account "${it.name}" is not marked liquid.` };
+    };
     const a = look(map.account, defaultAccountId); if (a.err) return fail(a.err);
     const c = look(map.counter); if (c.err) return fail(c.err);
     let from = a.id, to = c.id;

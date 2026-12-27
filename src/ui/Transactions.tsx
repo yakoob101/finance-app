@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { formatRand } from "../core/money";
-import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, filterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
+import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, balanceAfterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
 import { pathOf, resolveCategory } from "../core/budget";
 import { parseCsv, toCsv, exportRows, buildImport, guessMap, type ColMap } from "../core/csv";
+import { addDays, addMonths } from "../core/dates";
 import { profileStore } from "../core/profiles";
+import { isLiquidItem } from "../core/model";
 import { addValuation, uid, nowISO, type Data } from "../data";
 import { today, tryRand, Tip, G, Intro } from "./common";
 
@@ -20,30 +22,52 @@ const TIPS: Record<TxType, string> = {
 };
 const TYPE_LABEL: Record<TxType, string> = { income: "Income (money earned)", expense: "Expense (money spent)", transfer: "Transfer (own accounts)", contribution: "Contribution (to savings)", withdrawal: "Withdrawal (from savings)",
   interest: "Interest received", "investment-return": "Investment return", fee: "Fee (bank or fund)", "debt-payment": "Debt payment (loan, card)" };
-const kindOf = (t: TxType) => { const side = sideOfType(t); return side === "income" ? "in" : side === "expense" ? "out" : t === "debt-payment" ? "debt" : "move"; };
+type Activity = Tx | { id: string; date: string; type: "update"; itemId: string; value: number; createdAt: string };
+const kindOf = (t: TxType | "update") => { if (t === "update") return "update"; const side = sideOfType(t); return side === "income" ? "in" : side === "expense" ? "out" : t === "debt-payment" ? "debt" : "move"; };
 const FIELDS: [keyof ColMap, string][] = [["date", "Date"], ["amount", "Amount"], ["description", "Description"], ["type", "Type"], ["account", "Account from"], ["counter", "Account to"], ["category", "Category"], ["notes", "Notes"]];
-const blank = (from: string) => ({ id: "", date: today(), type: "expense" as TxType, from, to: "", category: "", amount: "", description: "", notes: "" });
+const ACTIVITY_RANGES = [{ value: "all", label: "All activity" }, { value: "day", label: "Last 24 hours" }, { value: "7d", label: "Last 7 days" }, { value: "14d", label: "Last 2 weeks" }, { value: "month", label: "Last month" }, { value: "3m", label: "Last 3 months" }] as const;
+const blank = () => ({ id: "", date: today(), type: "expense" as TxType, from: "", to: "", category: "", amount: "", description: "", notes: "" });
 
 export function Transactions({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
   const { items, vals, cats } = data;
+  const photos = data.photos ?? [];
+  const liquidItems = items.filter(isLiquidItem);
   const txs = data.txs, [f, setF] = useState({ q: "", type: "", accountId: "", from: "", to: "" });
-  const [form, setForm] = useState(blank(items[0]?.name ?? "")), [err, setErr] = useState("");
+  const [activityRange, setActivityRange] = useState<(typeof ACTIVITY_RANGES)[number]["value"]>("all");
+  const [detailOpen, setDetailOpen] = useState("");
+  const [form, setForm] = useState(blank()), [err, setErr] = useState("");
   const [imp, setImp] = useState<{ rows: string[][]; map: ColMap; acc: string } | null>(null), [msg, setMsg] = useState("");
   const store = () => profileStore<Tx>(pid, "transactions");
   const load = () => reload();   // reload everything so balances and net worth update
   const name = (id?: string) => items.find(i => i.id === id)?.name ?? "—";
-  const shown = useMemo(() => filterTx(txs, f), [txs, f]);
-  const sum = summarize(shown);
+  const assetLabel = (id: string) => { const photo = photos.find(p => p.itemId === id); return <span className="activity-asset">{photo && <img src={photo.dataUrl} alt="" />}{name(id)}</span>; };
+  const updates: Activity[] = vals.filter(v => v.update).map(v => ({ id: `update-${v.id}`, date: v.date, type: "update", itemId: v.itemId, value: v.value, createdAt: v.createdAt }));
+  const rangeEnd = today();
+  const rangeStart = activityRange === "day" ? rangeEnd : activityRange === "7d" ? addDays(rangeEnd, -6) : activityRange === "14d" ? addDays(rangeEnd, -13) : activityRange === "month" ? addMonths(rangeEnd, -1) : activityRange === "3m" ? addMonths(rangeEnd, -3) : "";
+  const shown = useMemo(() => {
+    const q = f.q.trim().toLowerCase();
+    return [...txs, ...updates].filter(t => {
+      const isUpdate = t.type === "update";
+      const itemId = isUpdate ? t.itemId : undefined;
+      const text = isUpdate ? `update ${name(itemId)}` : `${t.description} ${t.notes ?? ""} ${t.category}`;
+      return (!f.type || t.type === f.type) && (!f.accountId || (isUpdate ? itemId === f.accountId : t.accountId === f.accountId || t.counterAccountId === f.accountId))
+        && (!rangeStart || (t.date >= rangeStart && t.date <= rangeEnd))
+        && (!f.from || t.date >= f.from) && (!f.to || t.date <= f.to) && (!q || text.toLowerCase().includes(q));
+    }).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  }, [txs, updates, f, items, rangeStart, rangeEnd]);
+  const sum = summarize(shown.filter((t): t is Tx => t.type !== "update"));
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
-  if (!items.length) return <section><h2>Transactions</h2><p className="hint">Add an account under Assets first, then record transactions here.</p></section>;
+  if (!liquidItems.length) return <section><h2>Transactions</h2><p className="hint">Add a liquid asset or mark a credit card as liquid under Assets or Liabilities before recording transactions.</p></section>;
 
   const pick = (text: string, label: string): { id?: string; err?: string } => {
     const w = text.trim().toLowerCase(); if (!w) return {};
     const hits = items.filter(i => i.name.trim().toLowerCase() === w);
-    return hits.length === 1 ? { id: hits[0].id } : { err: hits.length ? "Two accounts share that name. Rename one under Assets or Liabilities." : `No account is named "${text.trim()}" in ${label}. Pick one from the list.` };
+    if (hits.length > 1) return { err: "Two accounts share that name. Rename one under Assets or Liabilities." };
+    if (hits.length === 1 && !isLiquidItem(hits[0])) return { err: `"${hits[0].name}" is not marked liquid. Choose a liquid account under ${label}.` };
+    return hits.length ? { id: hits[0].id } : { err: `No account is named "${text.trim()}" in ${label}. Pick a liquid account from the list.` };
   };
   const rule = FLOW_RULES[form.type];
-  const changeType = (type: TxType) => { const r = FLOW_RULES[type]; setForm({ ...form, type, to: r.to !== "none" && !form.to ? form.from || (items[0]?.name ?? "") : form.to }); };
+  const changeType = (type: TxType) => setForm({ ...form, type, from: "", to: "" });
   const save = async () => {
     const amount = tryRand(form.amount), fr = rule.from === "none" ? {} : pick(form.from, "Account from"), to = rule.to === "none" ? {} : pick(form.to, "Account to");
     const catId = resolveCategory({ category: form.category }, cats) ?? undefined;
@@ -52,11 +76,30 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
     if (e) return setErr(e);
     const old = txs.find(t => t.id === form.id);
     await (await store()).put({ ...draft, id: old?.id ?? uid(), createdAt: old?.createdAt ?? nowISO() });
-    setForm(blank(form.from)); setErr(""); load();
+    setForm(blank()); setErr(""); load();
+  };
+  const remove = async (t: Tx, recordBalances: boolean) => {
+    if (!confirm(recordBalances ? "Revert this transaction and record the affected account balance(s)?" : "Delete this transaction?")) return;
+    const remaining = txs.filter(x => x.id !== t.id);
+    await (await store()).delete(t.id);
+    if (recordBalances) {
+      const ids = [...new Set([t.accountId, t.counterAccountId].filter((id): id is string => !!id))];
+      for (const id of ids) {
+        const item = items.find(x => x.id === id);
+        if (item) await addValuation(pid, id, today(), balanceAfterTx(item, vals, remaining, { ...t, date: today(), createdAt: nowISO() }).expected);
+      }
+    }
+    setMsg(recordBalances ? "Transaction reverted and affected account balance(s) recorded." : "Transaction deleted.");
+    load();
   };
   const nm = (id?: string) => items.find(i => i.id === id)?.name ?? "";
   const edit = (t: Tx) => { const f = flow(t); setForm({ id: t.id, date: t.date, type: t.type, from: nm(f.from), to: nm(f.to), category: t.categoryId && cats.some(c => c.id === t.categoryId) ? pathOf(cats, t.categoryId) : t.category, amount: (t.amount / 100).toFixed(2), description: t.description, notes: t.notes ?? "" }); window.scrollTo?.({ top: 0 }); };
-  const route = (t: Tx) => { const f = flow(t); return t.type === "expense" || t.type === "fee" ? name(f.from) : `${f.from ? name(f.from) : "outside"} → ${f.to ? name(f.to) : "outside"}`; };
+  const route = (t: Tx) => { const f = flow(t); return t.type === "expense" || t.type === "fee" ? assetLabel(f.from ?? "") : <>{f.from ? assetLabel(f.from) : "outside"} → {f.to ? assetLabel(f.to) : "outside"}</>; };
+  const after = (t: Tx) => {
+    const item = items.find(i => i.id === t.accountId);
+    return item ? `${item.name}: ${formatRand(balanceAfterTx(item, vals, txs, t).expected)}` : "unavailable";
+  };
+  const detailButton = (id: string, label: string, value: string) => <span className="activity-detail"><button type="button" className="activity-detail-button" onClick={() => setDetailOpen(detailOpen === id ? "" : id)} aria-expanded={detailOpen === id}>{label}</button>{detailOpen === id && <span className="activity-detail-value">{value || "—"}</span>}</span>;
   const download = () => {
     const url = URL.createObjectURL(new Blob(["\uFEFF" + toCsv(exportRows(txs, items))], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a"); a.href = url; a.download = `transactions-${today()}.csv`; a.click(); URL.revokeObjectURL(url);
@@ -64,7 +107,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const pickFile = async (file?: File) => {
     if (!file) return; const rows = parseCsv(await file.text());
     if (rows.length < 2) return setMsg("That file has no data rows.");
-    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: items[0].id });
+    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: liquidItems[0].id });
   };
   const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats) : null;
   const doImport = async () => {
@@ -79,14 +122,14 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
     <div className="form">
       <label>Date<input type="date" value={form.date} onChange={e => set("date", e.target.value)} /><small className="fh">When the money moved.</small></label>
       <label>Type<select value={form.type} onChange={e => changeType(e.target.value as TxType)}>{TX_TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></label>
-      <label>Account from{rule.from === "optional" ? " (optional)" : rule.from === "none" ? " (not needed)" : ""}<input list="froms" disabled={rule.from === "none"} placeholder={rule.from === "none" ? "Comes from outside" : "Type or pick an account"} value={rule.from === "none" ? "" : form.from} onChange={e => set("from", e.target.value)} /><datalist id="froms">{items.map(i => <option key={i.id} value={i.name} />)}</datalist></label>
-      <label>Account to{rule.to === "optional" ? " (optional)" : rule.to === "none" ? " (not needed)" : ""}<input list="tos" disabled={rule.to === "none"} placeholder={rule.to === "none" ? "Not needed" : "Type or pick an account"} value={rule.to === "none" ? "" : form.to} onChange={e => set("to", e.target.value)} /><datalist id="tos">{items.map(i => <option key={i.id} value={i.name} />)}</datalist></label>
+      <label>Account from{rule.from === "optional" ? " (optional)" : rule.from === "none" ? " (not needed)" : ""}<select disabled={rule.from === "none"} value={rule.from === "none" ? "" : form.from} onChange={e => set("from", e.target.value)}><option value="">{rule.from === "none" ? "Not needed" : "Choose a liquid account"}</option>{liquidItems.map(i => <option key={i.id} value={i.name}>{i.name}</option>)}</select></label>
+      <label>Account to{rule.to === "optional" ? " (optional)" : rule.to === "none" ? " (not needed)" : ""}<select disabled={rule.to === "none"} value={rule.to === "none" ? "" : form.to} onChange={e => set("to", e.target.value)}><option value="">{rule.to === "none" ? "Not needed" : "Choose a liquid account"}</option>{liquidItems.map(i => <option key={i.id} value={i.name}>{i.name}</option>)}</select></label>
       <label>Amount (R)<input inputMode="decimal" value={form.amount} onChange={e => set("amount", e.target.value)} /><small className="fh">Always a positive number. The type sets the direction.</small></label>
       <label>Category (optional)<input list="cats" value={form.category} onChange={e => set("category", e.target.value)} /><datalist id="cats">{cats.map(c => <option key={c.id} value={pathOf(cats, c.id)} />)}</datalist><small className="fh">Used for budgets. Pick from your list.</small>{form.category.trim() && !resolveCategory({ category: form.category }, cats) && <small className="hint">Not one of your categories yet, so budgets show it as uncategorised. Add it under Budgets.</small>}</label>
       <label>Description<input value={form.description} onChange={e => set("description", e.target.value)} /><small className="fh">For example, who you paid.</small></label>
       <label>Notes (optional)<input value={form.notes} onChange={e => set("notes", e.target.value)} /></label>
       <button type="button" onClick={save}>{form.id ? "Save changes" : "Save transaction"}</button>
-      {form.id && <button type="button" className="ghost" onClick={() => { setForm(blank(form.from)); setErr(""); }}>Cancel edit</button>}
+      {form.id && <button type="button" className="ghost" onClick={() => { setForm(blank()); setErr(""); }}>Cancel edit</button>}
       <p className="hint">{TIPS[form.type]}</p>{err && <p className="err" role="alert">{err}</p>}
     </div>
     <div className="toolbar"><button className="ghost" onClick={download}>Export CSV</button>
@@ -95,22 +138,25 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
     {imp && plan && <div className="sub"><h3>Import preview</h3>
       <p className="hint">Match your file's columns. Dates like 03/04/2026 are read as day/month/year. Without a Type column, negative amounts become expenses and positive amounts become income.</p>
       <div className="form">{FIELDS.map(([k, label]) => <label key={k}>{label}<select value={imp.map[k]} onChange={e => setImp({ ...imp, map: { ...imp.map, [k]: Number(e.target.value) } })}><option value={-1}>(none)</option>{imp.rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></label>)}
-        <label>Account when the file has none<select value={imp.acc} onChange={e => setImp({ ...imp, acc: e.target.value })}>{items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label></div>
+        <label>Account when the file has none<select value={imp.acc} onChange={e => setImp({ ...imp, acc: e.target.value })}>{liquidItems.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label></div>
       <p><b>{plan.ok.length}</b> ready, <b>{plan.duplicates}</b> duplicates (already saved), <b>{plan.errors.length}</b> with problems.</p>
       {plan.errors.slice(0, 5).map(e => <p key={e.row} className="err">Row {e.row}: {e.msg}</p>)}
       <button onClick={doImport} disabled={!plan.ok.length}>Import {plan.ok.length} transactions</button> <button className="ghost" onClick={() => setImp(null)}>Cancel</button></div>}
     <h3>Totals for the transactions shown</h3>
     <div className="sum">{money("Income", sum.income)}{money("Investment income", sum.investmentIncome, "Interest and investment returns.")}{money("Expenses", sum.expenses)}{money("Debt payments", sum.debtPayments, "Payments towards loans and cards. Not counted as expenses.")}{money("Moved between accounts", sum.moved, "Transfers, contributions and withdrawals. Not income or expenses.")}</div>
     <div className="filters">
+      <label>Activity<select value={activityRange} onChange={e => setActivityRange(e.target.value as typeof activityRange)}>{ACTIVITY_RANGES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></label>
       <label>Search<input value={f.q} onChange={e => setF({ ...f, q: e.target.value })} /></label>
-      <label>Type<select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">All</option>{TX_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
+      <label>Type<select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">All</option><option value="update">update (new value)</option>{TX_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Account<select value={f.accountId} onChange={e => setF({ ...f, accountId: e.target.value })}><option value="">All</option>{items.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
       <label>From<input type="date" value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></label>
       <label>To<input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label></div>
-    {shown.length === 0 ? <p className="hint">{txs.length ? "No transactions match these filters." : "No transactions yet. Add one above or import a CSV."}</p> :
-      <div className="wide"><table className="tx"><thead><tr><th>Date</th><th>Type</th><th>From → to</th><th>Category</th><th>Description</th><th>Amount</th><th></th></tr></thead><tbody>
-        {shown.slice(0, 200).map(t => <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{(() => { const id = resolveCategory(t, cats); return id ? pathOf(cats, id) : t.category; })()}</td><td>{t.description}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
-          <td className="nw"><button className="ghost" onClick={() => edit(t)}>Edit</button><button className="ghost" onClick={async () => { if (confirm("Delete this transaction?")) { await (await store()).delete(t.id); load(); } }}>Delete</button></td></tr>)}</tbody></table>
+    {shown.length === 0 ? <p className="hint">{txs.length || vals.length ? "No transactions match these filters." : "No transactions yet. Add one above or import a CSV."}</p> :
+      <div className="wide"><table className="tx"><thead><tr><th>Date</th><th>Type</th><th>From → to</th><th>Details</th><th>Amount</th><th>Balance after</th><th></th></tr></thead><tbody>
+        {shown.slice(0, 200).map(t => t.type === "update"
+          ? <tr key={t.id}><td className="nw">{t.date}</td><td><span className="badge b-update">update</span></td><td>{assetLabel(t.itemId)}</td><td>{detailButton(`${t.id}-description`, "Description", `New value for ${name(t.itemId)}`)}</td><td className="amt nw update">{formatRand(t.value)}</td><td className="nw">{formatRand(t.value)}</td><td className="nw"><small className="muted">From Assets</small></td></tr>
+          : <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{detailButton(`${t.id}-description`, "Description", t.description)} {(() => { const id = resolveCategory(t, cats); return id ? detailButton(`${t.id}-category`, "Category", pathOf(cats, id)) : null; })()}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
+          <td className="nw">{after(t)}</td><td className="nw">{t.assetSale ? <small className="muted">Asset sale{t.assetSaleIncome ? " (income)" : ""}</small> : <><button className="ghost" onClick={() => edit(t)}>Edit</button><button className="ghost" onClick={() => remove(t, false)}>Delete</button><button className="ghost" onClick={() => remove(t, true)}>Revert</button></>}</td></tr>)}</tbody></table>
         {shown.length > 200 && <p className="hint">Showing the latest 200 of {shown.length}. Use filters to narrow down.</p>}</div>}
     <div className="sub"><h3><Tip t={G.valuation}>Balance check</Tip></h3>
       <p className="hint">Each account's balance is its last recorded value plus the transactions entered after it, up to today. If it differs from your bank, set the correct value under Assets or Liabilities.</p>

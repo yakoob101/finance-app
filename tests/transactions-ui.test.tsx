@@ -16,7 +16,12 @@ const setField = (el: HTMLInputElement | HTMLSelectElement, v: string) => {
 describe("transactions screen", () => {
   it("records an expense and a transfer; the transfer is not counted as an expense", async () => {
     const p = await createProfile("T");
-    const items: Item[] = [{ id: "b", kind: "asset", type: "cheque", name: "Cheque", isAccount: true, createdAt: "" }, { id: "s", kind: "asset", type: "savings", name: "Savings", isAccount: true, createdAt: "" }];
+    const items: Item[] = [
+      { id: "b", kind: "asset", type: "cheque", name: "Cheque", isAccount: true, createdAt: "" },
+      { id: "s", kind: "asset", type: "savings", name: "Savings", isAccount: true, createdAt: "" },
+      { id: "car", kind: "asset", type: "vehicle", name: "Car", isAccount: false, createdAt: "" },
+      { id: "cc", kind: "liability", type: "credit-card", name: "Credit card", isAccount: false, createdAt: "" },
+    ];
     const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
     await act(async () => { const Wrap = () => { const [d, setD] = useState<Data>({ items, vals: [], planned: [], txs: [], cats: [], budgets: [], rules: [] });
         return <Transactions pid={p.id} data={d} reload={async () => setD({ ...d, txs: (await loadAll(p.id)).txs })} />; };
@@ -25,17 +30,26 @@ describe("transactions screen", () => {
     const click = async (text: string) => { await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === text)!.click(); }); await act(async () => { await new Promise(r => setTimeout(r, 50)); }); };
     const sum = (k: string) => box.querySelector(`[data-sum="${k}"]`)!.textContent!.replace(/\s/g, "");
 
-    await act(async () => { setField(ctl("Amount"), "250"); setField(ctl("Description"), "Groceries"); });
+    expect(ctl("Account from", "select").value).toBe("");
+    expect([...ctl("Account from", "select").options].map(o => o.text)).toEqual(["Choose a liquid account", "Cheque", "Savings", "Credit card"]);
+    await act(async () => { setField(ctl("Account from", "select"), "Cheque"); setField(ctl("Amount"), "250"); setField(ctl("Description"), "Groceries"); });
     await click("Save transaction");
     expect(box.querySelector(".err")?.textContent ?? "").toBe("");
-    await vi.waitFor(() => expect(box.textContent).toContain("Groceries"));
+    await vi.waitFor(() => expect(box.textContent).toContain("Description"));
+    await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Description")!.click(); });
+    expect(box.textContent).toContain("Groceries");
+    expect(box.textContent).toContain("Balance after");
+    expect(box.textContent?.replace(/\s/g, "")).toContain("Cheque:-R250,00");
     expect(sum("Expenses")).toContain("250,00");
 
     await act(async () => { setField(ctl("Type", "select"), "transfer"); });
-    await act(async () => { setField(ctl("Account to"), "savings"); setField(ctl("Amount"), "100"); setField(ctl("Description"), "Save up"); });
+    expect(ctl("Account from", "select").value).toBe("");
+    await act(async () => { setField(ctl("Account from", "select"), "Cheque"); setField(ctl("Account to", "select"), "Savings"); setField(ctl("Amount"), "100"); setField(ctl("Description"), "Save up"); });
     await click("Save transaction");
     expect(box.querySelector(".err")?.textContent ?? "").toBe("");
     await vi.waitFor(() => expect(box.textContent).toContain("Cheque → Savings"));
+    const transferRow = [...box.querySelectorAll("table.tx tbody tr")].find(row => row.textContent?.includes("Cheque → Savings"));
+    expect(transferRow?.querySelectorAll("td")[5]?.textContent).toBe("Cheque: -R 350,00");
     expect(sum("Expenses")).toContain("250,00"); expect(sum("Moved between accounts")).toContain("100,00");
     root.unmount();
   });
@@ -46,13 +60,74 @@ describe("transactions screen", () => {
     const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
     await act(async () => { const Wrap = () => { const [d, setD] = useState<Data>({ items, vals: [], planned: [], txs: [], cats, budgets: [], rules: [] });
       return <Transactions pid={p.id} data={d} reload={async () => setD({ ...d, txs: (await loadAll(p.id)).txs })} />; }; root.render(<Wrap />); });
-    const ctl = (label: string) => [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))!.querySelector("input") as HTMLInputElement;
-    await act(async () => { setField(ctl("Amount"), "40"); setField(ctl("Category"), "Groceries > Eggs"); });
+    const ctl = (label: string, tag = "input") => [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))!.querySelector(tag) as HTMLInputElement & HTMLSelectElement;
+    await act(async () => { setField(ctl("Account from", "select"), "Cheque"); setField(ctl("Amount"), "40"); setField(ctl("Category"), "Groceries > Eggs"); });
     expect(box.textContent).not.toContain("Not one of your categories");
     await act(async () => { setField(ctl("Category"), "Snacks"); }); expect(box.textContent).toContain("Not one of your categories");
     await act(async () => { setField(ctl("Category"), "groceries › eggs"); });
     await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Save transaction")!.click(); await new Promise(r => setTimeout(r, 60)); });
     const saved = (await loadAll(p.id)).txs[0]; expect(saved.categoryId).toBe("e"); expect(saved.category).toBe("Groceries › Eggs");
+    root.unmount();
+  });
+  it("shows an asset value update in the transaction activity", async () => {
+    const p = await createProfile("U");
+    const items: Item[] = [
+      { id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" },
+      { id: "car", kind: "asset", type: "vehicle", name: "Car", isAccount: false, createdAt: "" },
+    ];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [
+      { id: "bank-initial", itemId: "bank", date: "2026-05-01", value: 50_000_00, createdAt: "2026-05-01T09:00:00.000Z" },
+      { id: "bank-update", itemId: "bank", date: "2026-05-10", value: 55_000_00, update: true, createdAt: "2026-05-10T09:00:00.000Z" },
+      { id: "initial", itemId: "car", date: "2026-05-01", value: 100_000_00, createdAt: "2026-05-01T10:00:00.000Z" },
+      { id: "v", itemId: "car", date: "2026-05-10", value: 125_000_00, update: true, createdAt: "2026-05-10T10:00:00.000Z" },
+    ], planned: [], txs: [], cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    expect(box.textContent).toContain("update");
+    await act(async () => { [...box.querySelectorAll("table.tx tbody tr")].find(row => row.textContent?.includes("Car"))?.querySelector("button")?.click(); });
+    expect(box.textContent).toContain("New value for Car");
+    await act(async () => { [...box.querySelectorAll("table.tx tbody tr")].find(row => row.textContent?.includes("Bank"))?.querySelector("button")?.click(); });
+    expect(box.textContent).toContain("New value for Bank");
+    expect(box.querySelectorAll(".badge.b-update")).toHaveLength(2);
+    expect(box.querySelector(".amt.update")?.textContent?.replace(/\s/g, "")).toContain("125000,00");
+    root.unmount();
+  });
+  it("does not show initial cash or savings balances as updates", async () => {
+    const p = await createProfile("A");
+    const items: Item[] = [
+      { id: "cash", kind: "asset", type: "cash", name: "Cash on hand", isAccount: true, createdAt: "" },
+      { id: "savings", kind: "asset", type: "savings", name: "Savings account", isAccount: true, createdAt: "" },
+    ];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [
+      { id: "savings-update", itemId: "savings", date: "2026-05-10", value: 11_000_00, update: true, createdAt: "2026-05-10T10:00:00.000Z" },
+      { id: "cash-initial", itemId: "cash", date: "2026-05-01", value: 1_000_00, createdAt: "2026-05-01T10:00:00.000Z" },
+      { id: "savings-initial", itemId: "savings", date: "2026-05-01", value: 10_000_00, createdAt: "2026-05-01T10:00:00.000Z" },
+    ], planned: [], txs: [], cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    await act(async () => { [...box.querySelectorAll("table.tx tbody tr")].find(row => row.textContent?.includes("Savings account"))?.querySelector("button")?.click(); });
+    expect(box.textContent).toContain("New value for Savings account");
+    expect(box.textContent).not.toContain("New value for Cash on hand");
+    expect(box.querySelectorAll(".badge.b-update")).toHaveLength(1);
+    root.unmount();
+  });
+  it("reverts an account balance when deleting a transaction", async () => {
+    const p = await createProfile("R");
+    const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    const originalConfirm = window.confirm;
+    window.confirm = vi.fn(() => true);
+    await act(async () => { const Wrap = () => { const [d, setD] = useState<Data>({ items, vals: [], planned: [], txs: [], cats: [], budgets: [], rules: [] });
+      return <Transactions pid={p.id} data={d} reload={async () => setD({ ...d, txs: (await loadAll(p.id)).txs })} />; }; root.render(<Wrap />); });
+    const ctl = (label: string, tag = "input") => [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))!.querySelector(tag) as HTMLInputElement & HTMLSelectElement;
+    await act(async () => { setField(ctl("Account from", "select"), "Bank"); setField(ctl("Amount"), "75"); setField(ctl("Description"), "Reversible expense"); });
+    await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Save transaction")!.click(); await new Promise(r => setTimeout(r, 60)); });
+    await act(async () => { ([...box.querySelectorAll("table.tx button")].find(b => b.textContent === "Description") as HTMLButtonElement).click(); });
+    expect(box.textContent).toContain("Reversible expense");
+    expect(box.textContent).toContain("−R 75,00");
+    await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Revert")!.click(); await new Promise(r => setTimeout(r, 60)); });
+    expect(box.textContent).not.toContain("Reversible expense");
+    expect(box.textContent).toContain("BankR 0,00 R 0,00R 0,00");
+    expect(box.textContent).toContain("Transaction reverted and affected account balance(s) recorded.");
+    window.confirm = originalConfirm;
     root.unmount();
   });
 });

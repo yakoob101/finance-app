@@ -5,7 +5,7 @@ import { uid, nowISO } from "../data";
 import { fileToDataUrl } from "./imageResize";
 export const MAX_PHOTOS = 8, MAX_BYTES = 15 * 1024 * 1024;
 
-export function Photos({ pid, item }: { pid: string; item: Item }) {
+export function Photos({ pid, item, onChange }: { pid: string; item: Item; onChange?: () => void }) {
   const [list, setList] = useState<Photo[]>([]), [err, setErr] = useState(""), [big, setBig] = useState<Photo | null>(null);
   const store = () => profileStore<Photo>(pid, "photos");
   const load = async () => setList((await (await store()).allBy("itemId", item.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
@@ -19,14 +19,14 @@ export function Photos({ pid, item }: { pid: string; item: Item }) {
       if (n >= MAX_PHOTOS) { msg = `Up to ${MAX_PHOTOS} photos per asset.`; break; }
       try { await (await store()).put({ id: uid(), itemId: item.id, name: f.name, dataUrl: await fileToDataUrl(f), createdAt: nowISO() }); n++; } catch { msg = `Could not read "${f.name}".`; }
     }
-    setErr(msg); load();
+    setErr(msg); await load(); onChange?.();
   };
   return <div className="photos"><h3>Photos</h3>
     <p className="hint">Photos stay on this device. They are resized to save space. Up to {MAX_PHOTOS} per asset.</p>
     <label className="filebtn">Add photos<input type="file" accept="image/*" multiple onChange={e => { add(e.target.files); e.target.value = ""; }} /></label>
     {err && <p className="err" role="alert">{err}</p>}
     <ul className="thumbs">{list.map(p => <li key={p.id}><button className="ghost" onClick={() => setBig(p)} aria-label={`Enlarge ${p.name}`}><img src={p.dataUrl} alt={p.name} /></button>
-      <button className="ghost" onClick={async () => { await (await store()).delete(p.id); load(); }} aria-label={`Remove ${p.name}`}>Remove</button></li>)}</ul>
+      <button className="ghost" onClick={async () => { await (await store()).delete(p.id); await load(); onChange?.(); }} aria-label={`Remove ${p.name}`}>Remove</button></li>)}</ul>
     {big && <div className="overlay" role="dialog" aria-label={big.name} onClick={() => setBig(null)}><img src={big.dataUrl} alt={big.name} /><button onClick={() => setBig(null)}>Close</button></div>}
   </div>;
 }

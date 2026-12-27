@@ -1,6 +1,8 @@
 import { profileStore } from "./core/profiles";
+import { openProfile } from "./core/storage";
 import type { StoreName } from "./core/storage";
 import type { Item, Valuation, Settings, Planned, Photo, Category, Budget, TaxDetails, ProjectionSettings } from "./core/model";
+import { isLiquidItem } from "./core/model";
 import type { Rule } from "./core/rules";
 import type { MarketSettings } from "./core/market";
 import { fromFlow } from "./core/transactions";
@@ -8,22 +10,52 @@ import { pathOf } from "./core/budget";
 import type { ISODate } from "./core/dates";
 import type { Tx } from "./core/transactions";
 const all = async <T extends { id: string }>(p: string, s: StoreName) => (await profileStore<T>(p, s)).all();
-export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
+export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; photos?: Photo[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
 export async function loadAll(pid: string) {
-  const [items, vals, st, planned, txs, cats, budgets, rules] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules")]);
+  const [items, vals, st, planned, txs, cats, budgets, rules, photos] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules"), all<Photo>(pid, "photos")]);
   /** Accounts and loans in the order you created them (then by name), not in the random order the database stores them. */
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
-  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
+  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, photos, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
 }
 export const uid = () => crypto.randomUUID();
 export const nowISO = () => new Date().toISOString();
 export async function addValuation(pid: string, itemId: string, date: string, value: number) {
-  await (await profileStore<Valuation>(pid, "valuations")).put({ id: uid(), itemId, date, value, createdAt: nowISO() });
+  const store = await profileStore<Valuation>(pid, "valuations");
+  const update = (await store.all()).some(v => v.itemId === itemId);
+  await store.put({ id: uid(), itemId, date, value, update: update || undefined, createdAt: nowISO() });
 }
 export async function addItem(pid: string, i: Omit<Item, "id" | "createdAt">, date: string, value: number) {
   const item: Item = { ...i, id: uid(), createdAt: nowISO() };
   await (await profileStore<Item>(pid, "accounts")).put(item);
   await addValuation(pid, item.id, date, value);
+}
+/** Sells an asset into a liquid item. The transfer is excluded from income and the sold asset is retained in history. */
+export async function sellAsset(pid: string, itemId: string, accountId: string, amount: number, date: ISODate, countsAsIncome = false) {
+  const [items, vals, txs] = await Promise.all([
+    all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Tx>(pid, "transactions"),
+  ]);
+  const item = items.find(i => i.id === itemId), account = items.find(i => i.id === accountId);
+  if (!item || item.kind !== "asset" || item.soldAt) throw new Error("This asset is not available to sell.");
+  if (!account || !isLiquidItem(account) || account.id === item.id) throw new Error("Choose an available liquid account to receive the sale proceeds.");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Enter sale proceeds above R0.");
+  const tx: Tx = {
+    id: uid(), date, type: countsAsIncome ? "income" : "transfer",
+    ...fromFlow(countsAsIncome ? "income" : "transfer", countsAsIncome ? undefined : item.id, account.id),
+    category: "", amount, description: `Sale of ${item.name}`, assetSale: true, assetSaleIncome: countsAsIncome || undefined, createdAt: nowISO(),
+  };
+  const valuation: Valuation = {
+    id: uid(), itemId: item.id, date, value: 0,
+    createdAt: new Date(Date.parse(tx.createdAt) + 1).toISOString(),
+  };
+  const db = await openProfile(pid), transaction = db.transaction(["accounts", "transactions", "valuations"], "readwrite");
+  const completed = new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("Could not save the asset sale."));
+  });
+  transaction.objectStore("accounts").put({ ...item, soldAt: date });
+  transaction.objectStore("transactions").put(tx);
+  transaction.objectStore("valuations").put(valuation);
+  await completed;
 }
 /** Deletes an item, its history and its linked transactions, and turns plans that used it as an account into plain planned amounts. */
 export async function deleteItem(pid: string, id: string) {
@@ -58,6 +90,8 @@ export async function resetRule(pid: string, id: string) { await (await profileS
 /** Records a plan as paid (or received) today, as a real transaction. This only records it in the app. It does not move any money. */
 export async function payPlan(pid: string, p: Planned, cats: Category[], date: ISODate): Promise<{ txId: string; prevDone: number }> {
   if (!p.accountId) throw new Error("Choose an account for this plan first (Edit).");
+  const account = await (await profileStore<Item>(pid, "accounts")).get(p.accountId);
+  if (!account || !isLiquidItem(account)) throw new Error("Choose a liquid account for this plan first (Edit).");
   const type = p.kind === "expense" ? "expense" : "income", cid = p.categoryId && cats.some(c => c.id === p.categoryId) ? p.categoryId : undefined;
   const t: Tx = { id: uid(), date, type, ...fromFlow(type, p.kind === "expense" ? p.accountId : undefined, p.kind === "income" ? p.accountId : undefined), category: cid ? pathOf(cats, cid) : "", categoryId: cid, amount: p.amount, description: p.name, notes: "Recorded from a recurring plan", createdAt: nowISO() };
   await (await profileStore<Tx>(pid, "transactions")).put(t);

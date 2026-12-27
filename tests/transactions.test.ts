@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateTx, flow, fromFlow, FLOW_RULES, TX_TYPES, postings, summarize, expectedBalance, balanceOn, netWorthTx, filterTx, sideOfType, type Tx, type TxDraft } from "../src/core/transactions";
+import { validateTx, flow, fromFlow, FLOW_RULES, TX_TYPES, postings, summarize, expectedBalance, balanceOn, balanceAfterTx, netWorthTx, filterTx, sideOfType, type Tx, type TxDraft } from "../src/core/transactions";
 import type { Item, Valuation } from "../src/core/model";
 const item = (id: string, kind: "asset" | "liability"): Item => ({ id, kind, type: "x", name: id, isAccount: true, createdAt: "" });
 const items = [item("bank", "asset"), item("save", "asset"), item("loan", "liability")];
@@ -45,6 +45,10 @@ describe("expected balance", () => {
     expect(expectedBalance(items[0], vals, txs).expected).toBe(5000_00 + 2000_00 - 500_00 - 800_00);
     expect(expectedBalance(items[1], vals, txs).expected).toBe(1500_00);
     expect(expectedBalance(items[2], vals, txs).expected).toBe(10000_00 - 800_00);   // paying a debt lowers the amount owed
+  });
+  it("calculates the balance immediately after a transaction", () => {
+    const expense = tx({ amount: 100_00, date: "2026-05-02", createdAt: "2" } as Partial<TxDraft>);
+    expect(balanceAfterTx(items[0], vals, [expense], expense).expected).toBe(4900_00);
   });
 });
 describe("filters", () => {

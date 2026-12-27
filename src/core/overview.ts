@@ -13,7 +13,7 @@ export const GROUPS: Group[] = [
 export function groupBalances(items: Item[], vals: Valuation[], txs: Tx[], date: ISODate) {
   const rows = [...GROUPS.map(g => ({ key: g.key, label: g.label, hint: g.hint, total: 0, count: 0 })), { key: "other", label: "Property, vehicles and other", hint: "Anything else you own.", total: 0, count: 0 }];
   for (const it of items) {
-    if (it.kind !== "asset") continue;
+    if (it.kind !== "asset" || (it.soldAt && it.soldAt <= date)) continue;
     const row = rows[GROUPS.findIndex(g => g.types.includes(it.type)) >= 0 ? GROUPS.findIndex(g => g.types.includes(it.type)) : rows.length - 1];
     row.total += balanceOn(it, vals, txs, date).expected; row.count++;
   }
@@ -21,9 +21,10 @@ export function groupBalances(items: Item[], vals: Valuation[], txs: Tx[], date:
 }
 /** Net worth change between two dates, counting only items that already had a recorded value on the earlier date, so adding an account does not look like growth. */
 export function changeSince(items: Item[], vals: Valuation[], txs: Tx[], from: ISODate, to: ISODate) {
-  const old = items.filter(i => vals.some(v => v.itemId === i.id && v.date <= from));
+  const eligible = items.filter(i => !i.soldAt || i.soldAt > from);
+  const old = eligible.filter(i => vals.some(v => v.itemId === i.id && v.date <= from));
   if (!old.length) return null;
   const net = (d: ISODate): Cents => old.reduce((s, i) => s + (i.kind === "asset" ? 1 : -1) * balanceOn(i, vals, txs, d).expected, 0);
   const before = net(from), after = net(to);
-  return { before, after, change: after - before, skipped: items.length - old.length };
+  return { before, after, change: after - before, skipped: eligible.length - old.length };
 }

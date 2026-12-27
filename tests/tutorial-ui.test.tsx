@@ -27,7 +27,7 @@ describe("tutorial", () => {
     await press(box, "Next"); expect(on(box)).toBe("Transactions"); expect(box.textContent).toContain("Account from is where the money leaves");
     await press(box, "Next"); expect(on(box)).toBe("Budgets"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Categories");
     await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Budget vs actual");
-    await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toMatch(/^Recurring/); expect(box.textContent).toContain("Pay now or Mark received");
+    await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toMatch(/^Add income\/expense/); expect(box.textContent).toContain("Record");
     await press(box, "Back"); expect(box.textContent).toContain("Compare plan and actual");
     await press(box, "Next"); await press(box, "Next"); expect(on(box)).toBe("Projections");
     await press(box, "Next"); expect(on(box)).toBe("Tax rules");

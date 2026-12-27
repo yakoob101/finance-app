@@ -76,7 +76,7 @@ describe("planned amounts", () => {
 describe("recurring plans stay separate from spending", () => {
   const p: Planned = { id: "p", kind: "expense", name: "Rent", amount: 5000_00, frequency: "monthly", startDate: "2026-01-31", accountId: "bank", categoryId: "r" };
   it("a plan is not spending until a transaction is recorded", () => { expect(actuals([], cats, "2026-10-01", "2026-10-31").direct.size).toBe(0); });
-  it("monthly dates keep the original day without drifting", () => { expect(occurrence(p, 1)).toBe("2026-02-28"); expect(occurrence(p, 2)).toBe("2026-03-31"); expect(occurrence({ ...p, frequency: "weekly" }, 2)).toBe("2026-02-14"); expect(occurrence({ ...p, frequency: "annual" }, 1)).toBe("2027-01-31"); });
+  it("monthly dates keep the original day without drifting", () => { expect(occurrence(p, 1)).toBe("2026-02-28"); expect(occurrence(p, 2)).toBe("2026-03-31"); expect(occurrence({ ...p, frequency: "weekly" }, 2)).toBe("2026-02-14"); expect(occurrence({ ...p, frequency: "annual" }, 1)).toBe("2027-01-31"); expect(occurrence({ ...p, frequency: "once-off" }, 0)).toBe("2026-01-31"); expect(occurrence({ ...p, frequency: "once-off" }, 1)).toBeNull(); });
   it("lists what is due, oldest first, and moves on when recorded or skipped", () => {
     expect(dueNow(p, "2026-03-15")).toEqual(["2026-01-31", "2026-02-28"]); expect(dueNow({ ...p, done: 1 }, "2026-03-15")).toEqual(["2026-02-28"]); expect(dueNow({ ...p, done: 2 }, "2026-03-15")).toEqual([]);
   });

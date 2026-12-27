@@ -9,7 +9,7 @@ import { MONTHS, Tip, today } from "./common";
 import { STATUS_LABEL, pct, ruleValue } from "./RuleList";
 
 const EMPTY: TaxDetails = { id: "taxdetails", resident: "", tfsaEarlier: 0, tfsaThisYearOutside: 0, interestOutside: 0 };
-const FACTOR = { weekly: 52, monthly: 12, annual: 1 } as const;
+const FACTOR = { "once-off": 1, weekly: 52, monthly: 12, annual: 1 } as const;
 export const Refs = ({ ids, rules }: { ids: string[]; rules: Rule[] }) => <ul className="refs">{ids.map(id => { const r = getRule(rules, id); return r ? <li key={id}>{r.title}: <b>{r.kind === "table" ? "see the rules list" : ruleValue(r)}</b> <span className={`badge st-${r.status}`}>{STATUS_LABEL[r.status]}</span></li> : null; })}</ul>;
 const Need = ({ what }: { what: string[] }) => <p className="callout">To work this out I need: {what.join(", ")}. Enter {what.length > 1 ? "them" : "it"} in Your details above.</p>;
 const Unconfirmed = () => <p className="callout">A rule this check needs is not verified. Enter or confirm it in the rules list below.</p>;

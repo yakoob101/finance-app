@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { parseCsv, toCsv, exportRows, buildImport, guessMap, normalizeDate } from "../src/core/csv";
 import type { Item } from "../src/core/model";
 import type { Tx } from "../src/core/transactions";
-const item = (id: string, name: string, kind: "asset" | "liability" = "asset"): Item => ({ id, kind, type: "x", name, isAccount: true, createdAt: "" });
+const item = (id: string, name: string, kind: "asset" | "liability" = "asset"): Item => ({ id, kind, type: "x", name, isAccount: true, liquid: true, createdAt: "" });
 const items = [item("b", "Cheque"), item("s", "Savings"), item("l", "Card", "liability")];
 
 describe("csv parsing", () => {
@@ -43,6 +43,13 @@ describe("import", () => {
     const r = parseCsv("date,type,account,to_account,amount,description\n2026-05-01,transfer,Cheque,Savings,100,Move\n2026-05-01,expense,Nowhere,,5,x");
     const out = buildImport(r, guessMap(r[0]), items, [], "b");
     expect(out.ok).toHaveLength(1); expect(out.ok[0].counterAccountId).toBe("s"); expect(out.errors[0].msg).toContain("Nowhere");
+  });
+  it("rejects a transaction assigned to a non-liquid item", () => {
+    const house: Item = { id: "h", kind: "asset", type: "property", name: "House", isAccount: false, liquid: false, createdAt: "" };
+    const r = parseCsv("date,account,amount,description\n2026-05-01,House,-100,Repairs");
+    const out = buildImport(r, guessMap(r[0]), [...items, house], [], "b");
+    expect(out.ok).toHaveLength(0);
+    expect(out.errors[0].msg).toContain("not marked liquid");
   });
 });
 

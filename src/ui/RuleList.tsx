@@ -4,7 +4,7 @@ import { ACCOUNT_KINDS, ACCOUNT_LABEL, BUILTIN_RULES, differsFromBuiltin, export
 import { deleteSafe } from "./rulesUtil";
 import { profileStore } from "../core/profiles";
 import { resetRule, saveRule, uid } from "../data";
-import { today } from "./common";
+import { Tip, today } from "./common";
 
 export const pct = (p: number) => `${Number((p * 100).toFixed(2))}%`;
 export const STATUS_LABEL = { verified: "Verified from an official source", unverified: "Not verified. Please confirm", user: "Your value" } as const;
@@ -13,6 +13,12 @@ export function ruleValue(r: Rule) {
   if (r.kind === "percent") return pct(r.percent ?? 0);
   if (r.kind === "text") return r.text ?? "";
   return null;
+}
+export function ruleTip(r: Rule) {
+  const audience = r.accounts.map(k => ACCOUNT_LABEL[k]).join(", ");
+  const scope = r.appliesTo ? ` ${r.appliesTo}.` : "";
+  const effect = r.text || r.method || "A tax rule you added for this account.";
+  return `Who it applies to: ${audience}.${scope} What it does: ${effect}`;
 }
 const tableText = (t: Bracket[]) => t.map(b => `${b.min / 100}, ${b.base / 100}, ${Number((b.rate * 100).toFixed(2))}`).join("\n");
 /** Lines of "threshold, base amount, rate %" in rand. Returns the brackets or an error. */
@@ -75,7 +81,7 @@ export function RuleList({ pid, rules, reload }: { pid: string; rules: Rule[]; r
     {adding && <Editor isNew rule={{ id: "user-" + uid(), accounts: [filter === "all" ? "savings" : filter], title: "", kind: "text", effective: "", source: "", sourceUrl: "", checked: t, method: "", status: "user" }} onSave={save} onCancel={() => setAdding(false)} />}
     {shown.map(r => { const builtin = isBuiltin(r.id), stale = isStale(r, t), v = ruleValue(r);
       return <details key={r.id} className={`rule s-${r.status}`} data-rule={r.id} open={edit === r.id || undefined}>
-        <summary><span className="rt">{r.title}</span><span className="rs">{r.kind === "money" || r.kind === "percent" ? v : r.kind === "table" ? "Brackets" : ""}</span><span className={`badge st-${r.status}`}>{STATUS_LABEL[r.status]}</span></summary>
+        <summary><span className="rt"><Tip t={ruleTip(r)}>{r.title}</Tip></span><span className="rs">{r.kind === "money" || r.kind === "percent" ? v : r.kind === "table" ?  "Brackets" : ""}</span><span className={`badge st-${r.status}`}>{STATUS_LABEL[r.status]}</span></summary>
         {v !== null ? <p className="rv">{v}</p> : <div className="wide"><table><thead><tr><th>Above</th><th>Base amount</th><th>Plus</th></tr></thead><tbody>{r.table!.map(b => <tr key={b.min}><td>{formatRand(b.min)}</td><td>{formatRand(b.base)}</td><td>{pct(b.rate)} of the amount above</td></tr>)}</tbody></table></div>}
         {r.appliesTo && <p className="muted">Applies to: {r.appliesTo}</p>}
         <dl className="meta"><div><dt>In force from</dt><dd>{r.effective || "Not stated"}</dd></div><div><dt>Last checked</dt><dd>{r.checked || "Never"}{stale && <b className="bad"> (more than 90 days ago, so check the source)</b>}</dd></div>

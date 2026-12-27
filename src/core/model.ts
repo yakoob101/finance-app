@@ -1,12 +1,20 @@
 import type { Cents } from "./money";
 export type Kind = "asset" | "liability";
-export type Freq = "weekly" | "monthly" | "annual";
-export interface Item { id: string; kind: Kind; type: string; name: string; isAccount: boolean; createdAt: string }
+export type Freq = "once-off" | "weekly" | "monthly" | "annual";
+export interface Item { id: string; kind: Kind; type: string; name: string; isAccount: boolean; liquid?: boolean; soldAt?: string; createdAt: string }
+const LIQUID_ASSET_TYPES = new Set(["cash", "cheque", "savings", "tfsa"]);
+const LIQUID_LIABILITY_TYPES = new Set(["credit-card", "store-account", "overdraft"]);
+/** Legacy records infer liquidity from known types; an explicit value always takes precedence. */
+export function isLiquidItem(item: Pick<Item, "kind" | "type" | "liquid" | "soldAt">): boolean {
+  if (item.soldAt) return false;
+  if (item.liquid !== undefined) return item.liquid;
+  return item.kind === "asset" ? LIQUID_ASSET_TYPES.has(item.type) : LIQUID_LIABILITY_TYPES.has(item.type);
+}
 /** A dated value. Liabilities store the amount owed as a positive number. */
-export interface Valuation { id: string; itemId: string; date: string; value: Cents; createdAt: string }
-export interface Settings { id: "settings"; name: string; age?: number; birthMonth?: number; birthYear?: number; incomeAmount: Cents; incomePeriod: Freq; tutorialDone?: boolean; hideChecklist?: boolean }
+export interface Valuation { id: string; itemId: string; date: string; value: Cents; createdAt: string; update?: boolean }
+export interface Settings { id: "settings"; name: string; age?: number; birthMonth?: number; birthYear?: number; incomeAmount: Cents; incomePeriod: Freq; totalBudget?: Cents; totalBudgetPeriod?: "weekly" | "monthly"; tutorialDone?: boolean; hideChecklist?: boolean }
 export interface Photo { id: string; itemId: string; name: string; dataUrl: string; createdAt: string }
-/** A repeating plan. It is only a reminder and a planned amount: nothing counts as earned or spent until you record it as a transaction. */
+/** A planned income or expense. It is only a reminder and planned amount: nothing counts as earned or spent until you record it as a transaction. */
 export interface Planned { id: string; kind: "income" | "expense"; name: string; amount: Cents; frequency: Freq; startDate?: string; accountId?: string; categoryId?: string; done?: number }
 /** Personal details the tax checks need. Nothing here is guessed: blank means "not entered yet". */
 export interface TaxDetails { id: "taxdetails"; resident: "" | "yes" | "no" | "unsure"; birthYear?: number; birthMonth?: number; annualIncome?: Cents; tfsaEarlier: Cents; tfsaThisYearOutside: Cents; interestOutside: Cents }

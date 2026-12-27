@@ -23,13 +23,28 @@ const setup = async (name: string) => { const p = await createProfile(name); awa
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("dashboard: where your money is", () => {
+  it("shows fallback messages when there are no assets or liabilities", async () => {
+    const p = await setup("D0"), { box, root } = await mount(p.id);
+    expect(box.querySelector(".biggest-empty-message")?.textContent).toBe("DID u just enter nothing during setup? :(");
+    expect(box.querySelector(".biggest-asset")).toBeNull();
+    expect(box.querySelector(".biggest-liability")).toBeNull();
+    root.unmount();
+  });
   it("splits what you own into savings, investments and the rest, and shows the change this month", async () => {
     const p = await setup("D1"), long = addDays(today(), -60);
     await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, long, 1000_00); await addItem(p.id, { kind: "asset", type: "tfsa", name: "My TFSA", isAccount: true }, long, 3000_00);
     await addItem(p.id, { kind: "asset", type: "ra", name: "My RA", isAccount: true }, long, 6000_00); await addItem(p.id, { kind: "asset", type: "vehicle", name: "Car", isAccount: false }, long, 10_000_00);
+    await addItem(p.id, { kind: "liability", type: "bond", name: "Home loan", isAccount: false }, long, 250_000_00);
     const bank = (await loadAll(p.id)).items.find(i => i.name === "Bank")!.id; await (await profileStore<Tx>(p.id, "transactions")).put({ id: "t", date: addDays(today(), -3), type: "income", accountId: bank, category: "", description: "", amount: 500_00, createdAt: new Date().toISOString() });
     const { box, root } = await mount(p.id); const g = (k: string) => strip(box.querySelector(`[data-group="${k}"]`)!.textContent);
     expect(g("cash")).toContain("1500,00"); expect(g("savings")).toContain("3000,00"); expect(g("investments")).toContain("6000,00"); expect(g("other")).toContain("10000,00"); expect(g("investments")).toContain("29%");
+    expect(strip(box.querySelector("[data-expendable]")?.textContent)).toBe("R4500,00");
+    const biggest = box.querySelector(".biggest-asset")!;
+    expect(biggest.querySelector(".biggest-asset-name")?.textContent).toBe("Car");
+    expect(strip(biggest.querySelector(".biggest-asset-value")?.textContent)).toContain("10000,00currentvalue");
+    const biggestLiability = box.querySelector(".biggest-liability")!;
+    expect(biggestLiability.querySelector(".biggest-liability-name")?.textContent).toBe("Home loan");
+    expect(strip(biggestLiability.querySelector(".biggest-liability-value")?.textContent)).toContain("250000,00currentamountowed");
     expect(box.querySelector("[data-change]")!.textContent).toContain("Up"); expect(strip(box.querySelector("[data-change]")!.textContent)).toContain("500,00"); root.unmount();
   });
   it("shows this month's budget with what is left", async () => {
