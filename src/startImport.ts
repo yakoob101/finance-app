@@ -31,9 +31,9 @@ export async function runStart(rows: string[][], map: ColMap, plan: StartPlan, t
   try {
     for (const a of plan.accounts) await addItem(p.id, { ...typeInfo(a.type), type: a.type, name: a.name }, addDays(earliest, -1), a.opening);
     const items = (await loadAll(p.id)).items, byName = new Map(items.map(i => [i.name.toLowerCase(), i]));
-    const cats: Category[] = categoriesFromPaths(pathsOf(first), uid, nowISO()), cs = await profileStore<Category>(p.id, "categories"); for (const c of cats) await cs.put(c);
+    const cats: Category[] = categoriesFromPaths(pathsOf(first), uid, nowISO()), cs = await profileStore<Category>(p.id, "categories"); await cs.putMany(cats);
     const { ok, errors } = buildImport(rows, map, items, [], byName.get(plan.accounts[0].name.toLowerCase())!.id, cats), ts = await profileStore<Tx>(p.id, "transactions");
-    for (const d of ok) await ts.put({ ...d, id: uid(), createdAt: nowISO() });
+    await ts.putMany(ok.map(d => ({ ...d, id: uid(), createdAt: nowISO() })));
     await (await profileStore<Settings>(p.id, "settings")).put({ id: "settings", name: plan.profileName, incomeAmount: 0, incomePeriod: "monthly", tutorialDone: true });
     await setActiveProfile(p.id);
     return { profileId: p.id, imported: ok.length, skipped: errors.length, categories: cats.length };

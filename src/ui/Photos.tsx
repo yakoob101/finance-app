@@ -8,7 +8,7 @@ export const MAX_PHOTOS = 8, MAX_BYTES = 15 * 1024 * 1024;
 export function Photos({ pid, item }: { pid: string; item: Item }) {
   const [list, setList] = useState<Photo[]>([]), [err, setErr] = useState(""), [big, setBig] = useState<Photo | null>(null);
   const store = () => profileStore<Photo>(pid, "photos");
-  const load = async () => setList((await (await store()).all()).filter(p => p.itemId === item.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+  const load = async () => setList((await (await store()).allBy("itemId", item.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
   useEffect(() => { load(); }, [item.id]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && setBig(null); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
   const add = async (files: FileList | null) => {

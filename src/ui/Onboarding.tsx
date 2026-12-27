@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { formatRand } from "../core/money";
 import type { Freq, Planned } from "../core/model";
-import { createProfile, setActiveProfile, profileStore } from "../core/profiles";
+import { createProfile, deleteProfile, setActiveProfile, profileStore } from "../core/profiles";
 import type { Settings } from "../core/model";
 import { addItem, uid } from "../data";
 import { ItemForm, G, Tip, MONTHS, today, tryRand, type NewItem } from "./common";
@@ -43,14 +43,16 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     setPlanned([...planned, { id: uid(), kind: pk, name: pn.trim(), amount: v, frequency: pf }]); setPn(""); setPa(""); setErr("");
   };
   const finish = async () => {
+    let id: string | undefined;
     try {
-      const p = await createProfile(name);
+      const p = await createProfile(name); id = p.id;
       const s: Settings = { id: "settings", name: name.trim(), age: Number(age), birthMonth: Number(bm), birthYear: by ? Number(by) : undefined, incomeAmount: tryRand(inc) ?? 0, incomePeriod: per };
       await (await profileStore<Settings>(p.id, "settings")).put(s);
       for (const x of list) await addItem(p.id, { kind: x.kind, type: x.type, name: x.name, isAccount: x.isAccount }, today(), x.value);
-      const rs = await profileStore<Planned>(p.id, "recurring"); for (const x of planned) await rs.put(x);
-      await setActiveProfile(p.id); onDone();
-    } catch (e) { setErr((e as Error).message); go(1); }
+      await (await profileStore<Planned>(p.id, "recurring")).putMany(planned);
+      await setActiveProfile(p.id);
+    } catch (e) { if (id) await deleteProfile(id); go(1); setErr((e as Error).message); return; }
+    onDone();
   };
   const add = (kind: Kind) => (i: NewItem) => setList([...list, { ...i, kind }]);
 

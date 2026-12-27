@@ -36,7 +36,7 @@ function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; a
       const e = postings(t).filter(p => p.accountId === item.id).reduce((s, p) => s + p.delta, 0) * sign;
       return { key: t.id, date: t.date, at: t.createdAt, what: t.type + (t.description ? `: ${t.description}` : ""), amount: `${e < 0 ? "−" : "+"}${formatRand(Math.abs(e))}`, del: "" };
     })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
-  const last = events.find(e => e.date <= today())?.date;
+  const last = events.find(e => e.date <= today())?.date, linked = txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).length;
   const save = async () => {
     const n = tryRand(v);
     if (n === null || n < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return setErr("Enter a date and an amount like 1500 or 1 500,50.");
@@ -56,7 +56,7 @@ function Row({ pid, item, all, vals, txs, reload }: { pid: string; item: Item; a
         <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
       {item.kind === "asset" && <><Photos pid={pid} item={item} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
         <Depreciation currentValue={cur ?? 0} onRecord={async v => { await addValuation(pid, item.id, today(), v); reload(); }} /></details></>}
-      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
+      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?${linked ? ` This also deletes ${linked} linked transaction${linked === 1 ? "" : "s"}.` : ""}`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
     </div>}
   </li>;
 }
@@ -73,9 +73,10 @@ function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Dat
 }
 
 export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void }) {
-  const [data, setData] = useState<Data | null>(null), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false);
-  const reload = () => { loadAll(pid).then(setData); };
-  useEffect(reload, [pid]);
+  const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
+  const data = loaded?.pid === pid ? loaded.data : null;
+  const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) setLoaded({ pid: p, data: d }); }); };
+  useEffect(() => { reload(); return () => { seq.current++; }; }, [pid]);
   useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
   if (!data) return null;
   const me = profiles.find(p => p.id === pid)!, go = (t: Tab, s?: BudgetSub) => { setTab(t); if (s) setSub(s); };
@@ -90,12 +91,12 @@ export function Main({ pid, profiles, refresh, onNew }: { pid: string; profiles:
           <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name); if (n?.trim()) { await renameProfile(pid, n); refresh(); } }}>Rename profile</button>
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
-    {tab === "overview" && <Overview pid={pid} reload={reload} data={data} go={go} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
-    {(tab === "asset" || tab === "liability") && <Items key={tab} pid={pid} kind={tab} data={data} reload={reload} />}
-    {tab === "budgets" && <Budgets pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
-    {tab === "projections" && <Projections pid={pid} data={data} reload={reload} />}
-    {tab === "rules" && <Rules pid={pid} data={data} reload={reload} />}
-    {tab === "transactions" && <Transactions pid={pid} data={data} reload={reload} />}
+    {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
+    {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} />}
+    {tab === "budgets" && <Budgets key={pid} pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
+    {tab === "projections" && <Projections key={pid} pid={pid} data={data} reload={reload} />}
+    {tab === "rules" && <Rules key={pid} pid={pid} data={data} reload={reload} />}
+    {tab === "transactions" && <Transactions key={pid} pid={pid} data={data} reload={reload} />}
     {tour !== null && <Tutorial step={tour} setStep={setTour} onClose={closeTour} go={go} />}
   </div>;
 }

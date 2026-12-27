@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateTx, flow, fromFlow, FLOW_RULES, TX_TYPES, postings, summarize, expectedBalance, balanceOn, netWorthTx, filterTx, type Tx, type TxDraft } from "../src/core/transactions";
+import { validateTx, flow, fromFlow, FLOW_RULES, TX_TYPES, postings, summarize, expectedBalance, balanceOn, netWorthTx, filterTx, sideOfType, type Tx, type TxDraft } from "../src/core/transactions";
 import type { Item, Valuation } from "../src/core/model";
 const item = (id: string, kind: "asset" | "liability"): Item => ({ id, kind, type: "x", name: id, isAccount: true, createdAt: "" });
 const items = [item("bank", "asset"), item("save", "asset"), item("loan", "liability")];
@@ -31,6 +31,9 @@ describe("postings and totals", () => {
       tx({ type: "transfer", counterAccountId: "save", amount: 400_00 }, "d"), tx({ type: "contribution", counterAccountId: "bank", accountId: "save", amount: 200_00 }, "e"),
       tx({ type: "interest", accountId: "save", amount: 7_00 }, "f"), tx({ type: "debt-payment", counterAccountId: "loan", amount: 250_00 }, "g")]);
     expect(s).toEqual({ income: 1000_00, investmentIncome: 7_00, expenses: 305_00, debtPayments: 250_00, moved: 600_00 });
+  });
+  it("classifies every type once, consistently", () => {
+    expect(TX_TYPES.map(sideOfType)).toEqual(["income", "expense", null, null, null, "income", "income", "expense", null]);
   });
 });
 describe("expected balance", () => {

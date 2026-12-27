@@ -119,6 +119,16 @@ describe("recurring plans", () => {
     d = await loadAll(p.id); expect(d.planned[0].done ?? 0).toBe(0); expect(box.querySelector('[role="status"]')).toBeNull();
     root.unmount();
   });
+  it("resets the paid count when the frequency changes, so no due date is skipped", async () => {
+    const p = await setup("Rec6", [{ startDate: addDays(today(), -1), frequency: "monthly", done: 1 }]); const { box, root } = await mount(p.id);
+    await press(box, /^Recurring/); expect(box.textContent).not.toContain("Due now");
+    await press(box, "Edit");
+    const how = [...box.querySelectorAll("label")].find(l => l.textContent!.startsWith("How often"))!.querySelector("select") as HTMLSelectElement;
+    await type(how, "weekly"); await press(box, "Save changes");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).planned[0]).toMatchObject({ frequency: "weekly", done: 0 }));
+    expect(btn(box, /^Recurring \(1 due\)/)).toBeTruthy(); expect(box.textContent).toContain("Due now");
+    root.unmount();
+  });
   it("cannot pay a plan that has no account yet", async () => {
     const p = await setup("Rec5", [{ startDate: undefined, accountId: undefined }]); const { box, root } = await mount(p.id);
     await press(box, /^Recurring/); expect(btn(box, "Pay now").disabled).toBe(true); expect((await loadAll(p.id)).txs).toHaveLength(0); root.unmount();

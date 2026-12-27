@@ -3,17 +3,26 @@ export const PROFILE_STORES = ["accounts","transactions","valuations","categorie
 export type StoreName = typeof PROFILE_STORES[number];
 const META_DB = "fin-meta";
 const profileDbName = (id: string) => `fin-profile-${id}`;
+const PROFILE_VERSION = 2;
 
 const wrap = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const done = (tx: IDBTransaction) => new Promise<void>((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error ?? new Error("Database write failed")); tx.onabort = () => rej(tx.error ?? new Error("Database write aborted")); });
 
 // One cached connection per database, so a profile can be deleted cleanly (open connections block deletion).
 const conns = new Map<string, Promise<IDBDatabase>>();
-function open(name: string, stores: readonly string[]): Promise<IDBDatabase> {
+function open(name: string, stores: readonly string[], version = 1): Promise<IDBDatabase> {
   const cached = conns.get(name);
   if (cached) return cached;
   const p = new Promise<IDBDatabase>((res, rej) => {
-    const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => stores.forEach(s => req.result.createObjectStore(s, { keyPath: "id" }));
+    const req = indexedDB.open(name, version);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      for (const s of stores) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: "id" });
+      if (stores.includes("photos")) {
+        const photos = req.transaction!.objectStore("photos");
+        if (!photos.indexNames.contains("itemId")) photos.createIndex("itemId", "itemId");
+      }
+    };
     req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); conns.delete(name); }; res(req.result); };
     req.onerror = () => { conns.delete(name); rej(req.error); };
   });
@@ -21,15 +30,23 @@ function open(name: string, stores: readonly string[]): Promise<IDBDatabase> {
   return p;
 }
 export const openMeta = () => open(META_DB, ["profiles", "app"]);
-export const openProfile = (id: string) => open(profileDbName(id), PROFILE_STORES);
+export const openProfile = (id: string) => open(profileDbName(id), PROFILE_STORES, PROFILE_VERSION);
 
 export class Store<T extends { id: string }> {
   constructor(private db: IDBDatabase, private name: string) {}
   private os(mode: IDBTransactionMode) { return this.db.transaction(this.name, mode).objectStore(this.name); }
+  private write(fn: (os: IDBObjectStore) => void) {
+    const tx = this.db.transaction(this.name, "readwrite");
+    try { fn(tx.objectStore(this.name)); } catch (e) { tx.abort(); return Promise.reject(e); }
+    return done(tx);
+  }
   put(v: T) { return wrap(this.os("readwrite").put(v)); }
+  putMany(vs: T[]) { return this.write(os => { for (const v of vs) os.put(v); }); }
   get(id: string) { return wrap(this.os("readonly").get(id)) as Promise<T | undefined>; }
   all() { return wrap(this.os("readonly").getAll()) as Promise<T[]>; }
+  allBy(index: string, value: IDBValidKey) { return wrap(this.os("readonly").index(index).getAll(value)) as Promise<T[]>; }
   delete(id: string) { return wrap(this.os("readwrite").delete(id)); }
+  deleteMany(ids: string[]) { return this.write(os => { for (const id of ids) os.delete(id); }); }
 }
 export async function deleteProfileDb(id: string) {
   const name = profileDbName(id), c = conns.get(name);

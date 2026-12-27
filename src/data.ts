@@ -26,10 +26,10 @@ export async function addItem(pid: string, i: Omit<Item, "id" | "createdAt">, da
   await addValuation(pid, item.id, date, value);
 }
 export async function deleteItem(pid: string, id: string) {
-  const vs = await profileStore<Valuation>(pid, "valuations");
-  for (const v of await vs.all()) if (v.itemId === id) await vs.delete(v.id);
-  const ps = await profileStore<Photo>(pid, "photos");
-  for (const p of await ps.all()) if (p.itemId === id) await ps.delete(p.id);
+  const vs = await profileStore<Valuation>(pid, "valuations"), ps = await profileStore<Photo>(pid, "photos"), ts = await profileStore<Tx>(pid, "transactions");
+  await vs.deleteMany((await vs.all()).filter(v => v.itemId === id).map(v => v.id));
+  await ps.deleteMany((await ps.allBy("itemId", id)).map(p => p.id));
+  await ts.deleteMany((await ts.all()).filter(t => t.accountId === id || t.counterAccountId === id).map(t => t.id));
   await (await profileStore<Item>(pid, "accounts")).delete(id);
 }
 export async function renameItem(pid: string, item: Item, name: string) { await (await profileStore<Item>(pid, "accounts")).put({ ...item, name }); }
@@ -38,9 +38,9 @@ export const deleteValuation = async (pid: string, id: string) => (await profile
 /** Deletes a category and its subcategories, removes their budgets, and unlinks any plans that used them. Transactions keep their text. */
 export async function deleteCategory(pid: string, ids: string[]) {
   const cs = await profileStore<Category>(pid, "categories"), bs = await profileStore<Budget>(pid, "budgets"), ps = await profileStore<Planned>(pid, "recurring");
-  for (const id of ids) await cs.delete(id);
-  for (const b of await bs.all()) if (ids.includes(b.categoryId)) await bs.delete(b.id);
-  for (const p of await ps.all()) if (p.categoryId && ids.includes(p.categoryId)) await ps.put({ ...p, categoryId: undefined });
+  await cs.deleteMany(ids);
+  await bs.deleteMany((await bs.all()).filter(b => ids.includes(b.categoryId)).map(b => b.id));
+  await ps.putMany((await ps.all()).filter(p => p.categoryId && ids.includes(p.categoryId)).map(p => ({ ...p, categoryId: undefined })));
 }
 
 /** Changes a few fields of the profile's settings (for example, that the tutorial has been seen). */

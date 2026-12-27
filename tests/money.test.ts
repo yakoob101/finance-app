@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseRand, formatRand, sum, applyRate, allocate } from "../src/core/money";
+import { parseRand, formatRand, sum, applyRate } from "../src/core/money";
 
 describe("money", () => {
   it("parses common formats to cents", () => {
@@ -20,12 +20,6 @@ describe("money", () => {
     expect(applyRate(5, 0.5)).toBe(3);     // 2.5 -> 3
     expect(applyRate(-5, 0.5)).toBe(-3);   // -2.5 -> -3
     expect(applyRate(1000000, 0.275)).toBe(275000); // 27.5% of R10 000.00
-  });
-  it("allocates without losing a cent", () => {
-    const parts = allocate(100, 3);
-    expect(parts).toEqual([34, 33, 33]);
-    expect(sum(parts)).toBe(100);
-    expect(sum(allocate(-100, 3))).toBe(-100);
   });
   it("formats as ZAR", () => {
     const s = formatRand(123456).replace(/\s|\u00a0/g, "");

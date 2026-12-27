@@ -2,7 +2,7 @@ import type { Category, Kind } from "./model";
 import { nextOrder, type Side } from "./budget";
 import { guessMap, type ColMap } from "./csv";
 import { TEMPLATES } from "./templates";
-import type { TxType } from "./transactions";
+import { sideOfType, type TxType } from "./transactions";
 
 export interface StartAccount { name: string; type: string }
 const KNOWN = new Set(TEMPLATES.map(t => t.type));
@@ -29,7 +29,7 @@ export function readStartFile(rows: string[][]): { map: ColMap; accounts: StartA
   if (seen.size > MAX_ACCOUNTS) return { map, accounts: [], problem: `That file mentions more than ${MAX_ACCOUNTS} different accounts, which looks wrong. Check the account columns.` };
   return { map, accounts: [...seen.values()], problem: null };
 }
-export const sideKind = (type: TxType): Side => (type === "income" || type === "interest" || type === "investment-return" ? "income" : "expense");
+export const sideKind = (type: TxType): Side => (sideOfType(type) === "income" ? "income" : "expense");
 /** Builds the category tree from category text such as "Groceries › Eggs". Each distinct name is created once. */
 export function categoriesFromPaths(paths: { path: string; kind: Side }[], newId: () => string, now: string): Category[] {
   const out: Category[] = [];

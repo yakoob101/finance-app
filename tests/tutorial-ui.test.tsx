@@ -27,12 +27,12 @@ describe("tutorial", () => {
     await press(box, "Next"); expect(on(box)).toBe("Transactions"); expect(box.textContent).toContain("Account from is where the money leaves");
     await press(box, "Next"); expect(on(box)).toBe("Budgets"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Categories");
     await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Budget vs actual");
-    await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toMatch(/^Recurring/);
+    await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toMatch(/^Recurring/); expect(box.textContent).toContain("Pay now or Mark received");
     await press(box, "Back"); expect(box.textContent).toContain("Compare plan and actual");
     await press(box, "Next"); await press(box, "Next"); expect(on(box)).toBe("Projections");
     await press(box, "Next"); expect(on(box)).toBe("Tax rules");
     await press(box, "Next"); expect(on(box)).toBe("Overview");
-    await press(box, "Next"); expect(box.textContent).toContain("Before you go"); expect(box.textContent).toContain("Export CSV");
+    await press(box, "Next"); expect(box.textContent).toContain("Before you go"); expect(box.textContent).toContain("Export CSV"); expect(box.textContent).toContain("saves only your transactions");
     await press(box, "Finish"); expect(box.querySelector('[role="dialog"]')).toBeNull();
     await vi.waitFor(async () => expect((await loadAll(p.id)).settings?.tutorialDone).toBe(true));
     root.unmount();

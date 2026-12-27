@@ -1,6 +1,6 @@
 import type { Cents } from "./money";
 import { isValidDate } from "./dates";
-import { valueOn, type Item, type Valuation } from "./model";
+import type { Item, Valuation } from "./model";
 
 export const TX_TYPES = ["income", "expense", "transfer", "contribution", "withdrawal", "interest", "investment-return", "fee", "debt-payment"] as const;
 export type TxType = typeof TX_TYPES[number];
@@ -9,6 +9,8 @@ export interface Tx { id: string; date: string; type: TxType; accountId: string;
 export type TxDraft = Omit<Tx, "id" | "createdAt">;
 
 export const INCOME_LIKE: TxType[] = ["income", "interest", "investment-return"];
+/** Whether a transaction type counts as income, an expense, or neither (transfers, contributions, withdrawals, debt payments). */
+export const sideOfType = (type: TxType): "income" | "expense" | null => (type === "income" || type === "interest" || type === "investment-return" ? "income" : type === "expense" || type === "fee" ? "expense" : null);
 type Need = "required" | "optional" | "none";
 /** Which of "Account from" / "Account to" each type uses. Income-like money comes from outside, so only "to" is used. */
 export const FLOW_RULES: Record<TxType, { from: Need; to: Need }> = {
@@ -61,9 +63,9 @@ export function postings(t: TxDraft): { accountId: string; delta: Cents }[] {
 export function summarize(txs: Tx[]) {
   const s = { income: 0, investmentIncome: 0, expenses: 0, debtPayments: 0, moved: 0 };
   for (const t of txs) {
-    if (t.type === "income") s.income += t.amount;
-    else if (t.type === "interest" || t.type === "investment-return") s.investmentIncome += t.amount;
-    else if (t.type === "expense" || t.type === "fee") s.expenses += t.amount;
+    const side = sideOfType(t.type);
+    if (side === "income") { if (t.type === "income") s.income += t.amount; else s.investmentIncome += t.amount; }
+    else if (side === "expense") s.expenses += t.amount;
     else if (t.type === "debt-payment") s.debtPayments += t.amount;
     else s.moved += t.amount;
   }
@@ -96,7 +98,6 @@ export function netWorthTx(items: Item[], vals: Valuation[], txs: Tx[], date: st
   for (const it of items) { const b = balanceOn(it, vals, txs, date).expected; if (it.kind === "asset") assets += b; else liabilities += b; }
   return { assets, liabilities, net: assets - liabilities };
 }
-export { valueOn };
 
 export interface Filters { q: string; type: string; accountId: string; from: string; to: string }
 export function filterTx(txs: Tx[], f: Filters): Tx[] {

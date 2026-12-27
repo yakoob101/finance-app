@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { formatRand } from "../core/money";
-import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, filterTx, flow, fromFlow, type Tx, type TxType } from "../core/transactions";
+import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, filterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
 import { pathOf, resolveCategory } from "../core/budget";
 import { parseCsv, toCsv, exportRows, buildImport, guessMap, type ColMap } from "../core/csv";
 import { profileStore } from "../core/profiles";
@@ -20,7 +20,7 @@ const TIPS: Record<TxType, string> = {
 };
 const TYPE_LABEL: Record<TxType, string> = { income: "Income (money earned)", expense: "Expense (money spent)", transfer: "Transfer (own accounts)", contribution: "Contribution (to savings)", withdrawal: "Withdrawal (from savings)",
   interest: "Interest received", "investment-return": "Investment return", fee: "Fee (bank or fund)", "debt-payment": "Debt payment (loan, card)" };
-const kindOf = (t: TxType) => (t === "income" || t === "interest" || t === "investment-return" ? "in" : t === "expense" || t === "fee" ? "out" : t === "debt-payment" ? "debt" : "move");
+const kindOf = (t: TxType) => { const side = sideOfType(t); return side === "income" ? "in" : side === "expense" ? "out" : t === "debt-payment" ? "debt" : "move"; };
 const FIELDS: [keyof ColMap, string][] = [["date", "Date"], ["amount", "Amount"], ["description", "Description"], ["type", "Type"], ["account", "Account from"], ["counter", "Account to"], ["category", "Category"], ["notes", "Notes"]];
 const blank = (from: string) => ({ id: "", date: today(), type: "expense" as TxType, from, to: "", category: "", amount: "", description: "", notes: "" });
 
@@ -68,8 +68,8 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   };
   const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats) : null;
   const doImport = async () => {
-    if (!plan) return; const s = await store();
-    for (const d of plan.ok) await s.put({ ...d, id: uid(), createdAt: nowISO() });
+    if (!plan) return;
+    await (await store()).putMany(plan.ok.map(d => ({ ...d, id: uid(), createdAt: nowISO() })));
     setMsg(`Imported ${plan.ok.length}. Skipped ${plan.duplicates} duplicates and ${plan.errors.length} rows with problems.`); setImp(null); load();
   };
   const money = (k: string, v: number, tip?: string) => <div><p className="label">{tip ? <Tip t={tip}>{k}</Tip> : k}</p><p className="num" data-sum={k}>{formatRand(v)}</p></div>;

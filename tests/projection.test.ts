@@ -68,7 +68,7 @@ describe("each account type", () => {
   it("tax is reported as missing, not guessed, when your details are not known", () => {
     const x = go("savings", { start: R(500_000) }, { resident: false, income: null, age: null, tfsaLifetimeUsed: 0 });
     expect(x.taxIncluded).toBe(false); expect(x.afterTax).toBe(x.afterFees); expect(x.missing.join(" ")).toContain("tax resident"); expect(x.missing.join(" ")).toContain("taxable income"); expect(x.missing.join(" ")).toContain("birth year");
-    const ra = go("ra", { contribution: R(1000) }, { resident: false, income: null, age: null, tfsaLifetimeUsed: 0 }); expect(ra.taxSaved).toBeNull(); expect(ra.lump).not.toBeNull();
+    const ra = go("ra", { contribution: R(1000) }, { resident: false, income: null, age: null, tfsaLifetimeUsed: 0 }); expect(ra.taxSaved).toBeNull(); expect(ra.lump).not.toBeNull(); expect(ra.missing.join(" ")).toContain("taxable income");
   });
   it("does not use a rule that has not been verified", () => {
     const bad: Rule[] = rules.map(x => (x.id === "savings.cgt_inclusion" ? { ...x, status: "unverified" as const } : x));

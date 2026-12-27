@@ -14,11 +14,11 @@ export function Overview({ pid, data, go, reload, onHideChecklist }: { pid?: str
   const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
   const t = today(), rules = useMemo(() => effectiveRules(data.rules), [data.rules]);
   const nw = netWorthTx(data.items, data.vals, data.txs, t), { start, end } = periodRange("monthly", t);
-  const s = summarize(data.txs.filter(x => x.date >= start && x.date <= end && x.date <= t)), moneyIn = s.income + s.investmentIncome, left = moneyIn - s.expenses - s.debtPayments;
+  const monthTxs = data.txs.filter(x => x.date >= start && x.date <= end && x.date <= t), s = summarize(monthTxs), moneyIn = s.income + s.investmentIncome, left = moneyIn - s.expenses - s.debtPayments;
   const total = Math.max(0, nw.assets) + Math.max(0, nw.liabilities), ownPct = total ? (Math.max(0, nw.assets) / total) * 100 : 0, [y, m] = start.split("-").map(Number);
   const where = groupBalances(data.items, data.vals, data.txs, t), change = changeSince(data.items, data.vals, data.txs, addMonths(t, -1), t);
   // this month's budget, using the same maths as the Budgets tab
-  const { direct, none } = actuals(data.txs, data.cats, start, end), roll = rollup(data.cats, direct), top = kids(data.cats, null, "expense");
+  const { direct, none } = actuals(monthTxs, data.cats, start, end), roll = rollup(data.cats, direct), top = kids(data.cats, null, "expense");
   const planned = top.map(c => plannedFor(c.id, data.cats, data.budgets, data.planned, "monthly")), hasBudget = planned.some(p => p !== null);
   const budget = planned.reduce<number>((a, p) => a + (p ?? 0), 0), spent = top.reduce((a, c) => a + (roll.get(c.id) ?? 0), 0) + none.expense;
   const steps: { text: string; done: boolean; optional?: boolean; to: [Tab, BudgetSub?] }[] = [

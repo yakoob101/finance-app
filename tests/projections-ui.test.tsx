@@ -44,12 +44,12 @@ describe("projections screen", () => {
   });
   it("says which tax is missing, and adds it once your details are known", async () => {
     const p = await createProfile("P3"); let { box, root } = await mount(p.id); await fill(box, { years: "10", start: "500000", contribution: "0" });
-    expect(box.textContent).toContain("Some tax is not included because I need"); expect(box.textContent).toContain("tax resident"); expect(box.textContent).toContain("tax not included");
+    expect(box.textContent).toContain("Some of this is not included because I need"); expect(box.textContent).toContain("tax resident"); expect(box.textContent).toContain("tax not included");
     root.unmount();
     const details: TaxDetails = { id: "taxdetails", resident: "yes", birthYear: 1990, birthMonth: 5, annualIncome: R(400_000), tfsaEarlier: 0, tfsaThisYearOutside: 0, interestOutside: 0 };
     await (await profileStore<TaxDetails>(p.id, "settings")).put(details);
     ({ box, root } = await mount(p.id)); await vi.waitFor(() => expect(box.querySelector("table.proj")).toBeTruthy());
-    expect(box.textContent).not.toContain("Some tax is not included because I need");
+    expect(box.textContent).not.toContain("Some of this is not included because I need");
     const age = (new Date().getMonth() >= 2 ? new Date().getFullYear() + 1 : new Date().getFullYear()) - 1991, want = compare(["savings"], { ...inputs, start: R(500_000), contribution: 0 }, rates, zero, { resident: true, income: R(400_000), age, tfsaLifetimeUsed: 0 }, rules)[0];
     expect(cells(box, "Savings account (interest)")[1]).toBe(strip(formatRand(want.by.middle.afterTax))); expect(want.by.middle.taxDuring).toBeGreaterThan(0); root.unmount();
   });
@@ -91,6 +91,17 @@ describe("projections screen", () => {
     expect(row(box, "Savings account (interest)")).toBeUndefined(); expect(row(box, "Investment account (unit trust or shares)")).toBeTruthy();
     await vi.waitFor(async () => expect((await loadAll(p.id)).projection).toMatchObject({ years: "10", start: "100000", contribution: "1000", rates: { conservative: "5", middle: "8", optimistic: "11" } }));
     root.unmount(); ({ box, root } = await mount(p.id)); expect(field(box, "Starting balance").value).toBe("100000"); expect(row(box, "Investment account (unit trust or shares)")).toBeTruthy(); root.unmount();
+  });
+  it("warns that tax saved is missing when only an RA or pension is compared", async () => {
+    const p = await createProfile("P10"); const { box, root } = await mount(p.id); await fill(box);
+    for (const name of ["Savings account (interest)", "Tax-free savings account (TFSA)"])
+      await act(async () => { ([...box.querySelectorAll("fieldset label")].find(l => l.textContent!.includes(name))!.querySelector("input") as HTMLInputElement).click(); });
+    await vi.waitFor(() => expect(box.querySelector("table.proj")).toBeTruthy());
+    expect(row(box, "Retirement annuity (RA)")).toBeTruthy();
+    expect(box.textContent).toContain("Some of this is not included because I need"); expect(box.textContent).toContain("taxable income");
+    expect(box.querySelector(".breakdown .callout")!.textContent).toContain("Some of this is not included because I need");
+    expect(box.querySelector(".breakdown")!.textContent).not.toContain("Tax saved on your contributions");
+    root.unmount();
   });
   it("copies a balance from one of your accounts", async () => {
     const p = await createProfile("P9"); await addItem(p.id, { kind: "asset", type: "savings", name: "My savings", isAccount: true }, today(), 42_500_00);

@@ -3,7 +3,9 @@ import { describe, it, expect, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Main } from "../src/ui/Main";
-import { createProfile, listProfiles, getActiveProfileId, setActiveProfile } from "../src/core/profiles";
+import { createProfile, listProfiles, getActiveProfileId, setActiveProfile, profileStore } from "../src/core/profiles";
+import { loadAll } from "../src/data";
+import type { ProjectionSettings, Settings } from "../src/core/model";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 describe("profile switcher", () => {
@@ -20,5 +22,22 @@ describe("profile switcher", () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(await getActiveProfileId()).toBe(b.id);
     await setActiveProfile(a.id); root.unmount();
+  });
+  it("does not carry one profile's projection inputs into another when switching", async () => {
+    const a = await createProfile("ProjA"), b = await createProfile("ProjB");
+    const settings = (name: string): Settings => ({ id: "settings", name, incomeAmount: 0, incomePeriod: "monthly", tutorialDone: true });
+    await (await profileStore<Settings>(a.id, "settings")).put(settings("ProjA")); await (await profileStore<Settings>(b.id, "settings")).put(settings("ProjB"));
+    await (await profileStore<ProjectionSettings>(a.id, "settings")).put({ id: "projection", years: "10", start: "111111", contribution: "", freq: "monthly", timing: "end", escalation: "", inflation: "", rates: { conservative: "", middle: "", optimistic: "" }, accounts: ["savings"], fees: {} });
+    const profiles = await listProfiles(), box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    const start = () => [...box.querySelectorAll("label")].find(l => l.textContent!.startsWith("Starting balance"))?.querySelector("input") as HTMLInputElement | null;
+    await act(async () => { root.render(<Main pid={a.id} profiles={profiles} refresh={() => {}} onNew={() => {}} />); });
+    await vi.waitFor(() => expect(box.querySelector("nav")).toBeTruthy());
+    await act(async () => { ([...box.querySelectorAll("nav button")].find(x => x.textContent === "Projections") as HTMLButtonElement).click(); });
+    await vi.waitFor(() => expect(start()?.value).toBe("111111"));
+    await act(async () => { root.render(<Main pid={b.id} profiles={profiles} refresh={() => {}} onNew={() => {}} />); });
+    await vi.waitFor(() => expect(start()?.value).toBe(""));
+    await act(async () => { const el = start()!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "222"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await vi.waitFor(async () => expect((await loadAll(b.id)).projection?.start).toBe("222"));
+    expect((await loadAll(a.id)).projection?.start).toBe("111111"); root.unmount();
   });
 });

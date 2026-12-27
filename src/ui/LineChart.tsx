@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { fromDayNumber } from "../core/dates";
-export interface ChartPoint { x: number; label: string; y: number; est?: boolean }
+export interface ChartPoint { x: number; y: number; est?: boolean }
 export interface Line { name: string; color: string; dashed?: boolean; points: ChartPoint[] }
 const L = 74, R = 16, T = 14, B = 32, MAXZ = 30;
 const compact = new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR", notation: "compact", maximumFractionDigits: 1 });
@@ -22,7 +22,7 @@ const FULL: View = { zx: 1, zy: 1, px: 0, py: 0 };
 /** Changes a zoom level but keeps the middle of the visible window where it was. */
 function rezoom(z: number, nz: number, p: number) { const f = 1 / z, nf = 1 / nz, c = p * (1 - f) + f / 2; return nf >= 1 ? 0 : clamp((c - nf / 2) / (1 - nf), 0, 1); }
 
-export function LineChart({ lines, format, label, xMin, xMax }: { lines: Line[]; format: (c: number) => string; label: string; xMin?: number; xMax?: number }) {
+export function LineChart({ lines, format, label }: { lines: Line[]; format: (c: number) => string; label: string }) {
   const clipId = "clip" + useId().replace(/\W/g, "");
   const box = useRef<HTMLDivElement>(null), svgRef = useRef<SVGSVGElement>(null), drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [size, setSize] = useState({ w: 680, h: 300 }), [view, setView] = useState<View>(FULL), [hover, setHover] = useState<number | null>(null);
@@ -45,7 +45,7 @@ export function LineChart({ lines, format, label, xMin, xMax }: { lines: Line[];
   if (!hasData) return <p className="hint">No data in this period.</p>;
 
   const { w: W, h: H } = size, pw = Math.max(40, W - L - R), ph = Math.max(40, H - T - B);
-  let x0 = xMin ?? Math.min(...pts.map(p => p.x)), x1 = xMax ?? Math.max(...pts.map(p => p.x));
+  let x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x));
   if (x0 === x1) { x0 -= 1; x1 += 1; }
   const tk = niceTicks(Math.min(...pts.map(p => p.y)), Math.max(...pts.map(p => p.y))), y0 = tk[0], y1 = tk[tk.length - 1];
   const fx = 1 / view.zx, fy = 1 / view.zy;

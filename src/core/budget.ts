@@ -1,7 +1,7 @@
 import type { Cents } from "./money";
 import { addDays, addMonths, dayNumber, daysInMonth, fromDayNumber, type ISODate } from "./dates";
 import type { Budget, Category, Freq, Planned } from "./model";
-import type { Tx } from "./transactions";
+import { sideOfType, type Tx } from "./transactions";
 
 export type Period = "weekly" | "monthly";
 export type Side = "expense" | "income";
@@ -69,7 +69,7 @@ export function templateAdditions(cats: Category[], t: { name: string; kind: Sid
 
 // ---------- spending and income, rolled up ----------
 /** Transfers, contributions, withdrawals and debt payments are neither income nor expenses. */
-export const sideOf = (t: Tx): Side | null => (t.type === "expense" || t.type === "fee" ? "expense" : t.type === "income" || t.type === "interest" || t.type === "investment-return" ? "income" : null);
+export const sideOf = (t: Tx): Side | null => sideOfType(t.type);
 /** Each transaction is counted once, in exactly one category (or in "none" when it has no known category). */
 export function actuals(txs: Tx[], cats: Category[], start: ISODate, end: ISODate) {
   const direct = new Map<string, Cents>(), none: Record<Side, Cents> = { expense: 0, income: 0 };

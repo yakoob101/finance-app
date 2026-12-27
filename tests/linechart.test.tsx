@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { LineChart, type Line } from "../src/ui/LineChart";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
-const line: Line = { name: "Value", color: "#0a6e8a", points: Array.from({ length: 11 }, (_, i) => ({ x: 20000 + i * 10, label: "", y: (i + 1) * 100_00 })) };   // 100 days, R100 -> R1 100
+const line: Line = { name: "Value", color: "#0a6e8a", points: Array.from({ length: 11 }, (_, i) => ({ x: 20000 + i * 10, y: (i + 1) * 100_00 })) };   // 100 days, R100 -> R1 100
 const mount = async (el: JSX.Element) => { const box = document.createElement("div"); document.body.append(box); const root = createRoot(box); await act(async () => { root.render(el); }); return { box, root }; };
 const setRange = async (el: HTMLInputElement, v: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); });
 const slider = (box: HTMLElement, label: string) => [...box.querySelectorAll("label")].find(l => l.textContent!.startsWith(label))?.querySelector("input") as HTMLInputElement | undefined;

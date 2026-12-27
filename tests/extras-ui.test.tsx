@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Photos } from "../src/ui/Photos";
 import { Depreciation } from "../src/ui/Depreciation";
 import { createProfile } from "../src/core/profiles";
+import { PROFILE_STORES } from "../src/core/storage";
 import type { Item } from "../src/core/model";
 
 vi.mock("../src/ui/imageResize", () => ({ fileToDataUrl: async (f: File) => `data:image/jpeg;base64,${btoa(f.name)}` }));
@@ -32,6 +33,24 @@ describe("Asset photos", () => {
     expect(box.querySelectorAll(".thumbs img").length).toBe(1); expect(box.querySelector(".err")!.textContent).toContain("not an image");
     await act(async () => { (box.querySelector('button[aria-label="Remove front.jpg"]') as HTMLButtonElement).click(); });
     await vi.waitFor(() => expect(box.querySelector(".thumbs img")).toBeNull());
+    root.unmount();
+  });
+  it("loads only this item's photos after upgrading an older database", async () => {
+    const p = await createProfile("PhOld"), item: Item = { id: "car", kind: "asset", type: "vehicle", name: "Car", isAccount: false, createdAt: "" };
+    await new Promise<void>((res, rej) => {
+      const r = indexedDB.open(`fin-profile-${p.id}`, 1);
+      r.onupgradeneeded = () => PROFILE_STORES.forEach(s => r.result.createObjectStore(s, { keyPath: "id" }));
+      r.onsuccess = () => {
+        const db = r.result, tx = db.transaction("photos", "readwrite"), ps = tx.objectStore("photos");
+        ps.put({ id: "p1", itemId: "car", name: "mine.jpg", dataUrl: "data:image/jpeg;base64,AA==", createdAt: "1" });
+        ps.put({ id: "p2", itemId: "other", name: "other.jpg", dataUrl: "data:image/jpeg;base64,AA==", createdAt: "1" });
+        tx.oncomplete = () => { db.close(); res(); }; tx.onerror = () => rej(tx.error);
+      };
+      r.onerror = () => rej(r.error);
+    });
+    const { box, root } = await mount(<Photos pid={p.id} item={item} />);
+    await vi.waitFor(() => expect(box.querySelector(".thumbs img")).toBeTruthy());
+    expect(box.querySelectorAll(".thumbs img").length).toBe(1); expect(box.querySelector(".thumbs img")!.getAttribute("alt")).toBe("mine.jpg");
     root.unmount();
   });
 });

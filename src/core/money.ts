@@ -24,11 +24,5 @@ export function applyRate(c: Cents, rate: number): Cents {
   return v < 0 ? -Math.round(-v) : Math.round(v);
 }
 
-/** Split cents into n parts that add back to the total exactly. */
-export function allocate(total: Cents, n: number): Cents[] {
-  const base = Math.trunc(total / n), rem = total - base * n, sign = rem < 0 ? -1 : 1;
-  return Array.from({ length: n }, (_, i) => base + (i < Math.abs(rem) ? sign : 0));
-}
-
 /** Plain decimal text for CSV files: 123456 -> "1234.56". */
 export const toPlain = (c: Cents): string => `${c < 0 ? "-" : ""}${Math.trunc(Math.abs(c) / 100)}.${String(Math.abs(c) % 100).padStart(2, "0")}`;

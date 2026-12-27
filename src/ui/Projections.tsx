@@ -59,7 +59,7 @@ export function Projections({ pid, data }: { pid: string; data: Data; reload: ()
   const inflation = infl ?? 0, show = (v: Cents) => (mode === "real" ? toToday(v, inflation, years) : v);
   const max = results ? Math.max(1, ...results.flatMap(r => SCENARIOS.map(s => show(r.by[s].afterTax)))) : 1;
   const chosen = results?.find(r => r.type === pick.type) ?? results?.[0], detail = chosen?.by[pick.scen];
-  const assets = items.filter(i => i.kind === "asset"), missingAll = [...new Set(results?.flatMap(r => SCENARIOS.flatMap(s => (r.by[s].taxIncluded ? [] : r.by[s].missing))) ?? [])];
+  const assets = items.filter(i => i.kind === "asset"), missingAll = [...new Set(results?.flatMap(r => SCENARIOS.flatMap(s => r.by[s].missing)) ?? [])];
 
   return <section><h2>Projections</h2>
     <Intro>See how your savings could grow over time. You choose the returns, fees and inflation, and the app adds the tax rules. Three scenarios show a range of outcomes, not one number. <b>This is not a forecast.</b> Real returns can be lower than your conservative case.</Intro>
@@ -103,9 +103,9 @@ export function Projections({ pid, data }: { pid: string; data: Data; reload: ()
       <div className="wide"><table className="proj"><thead><tr><th>Account</th>{SCENARIOS.map(s => <th key={s}>{SCEN_LABEL[s]}<small className="muted"> {pct(rates[s]!)} a year</small></th>)}</tr></thead><tbody>
         {results.map(r => <tr key={r.type}><th scope="row">{LABEL[r.type]}</th>{SCENARIOS.map(s => { const x = r.by[s], v = show(x.afterTax);
           return <td key={s}><b className="num">{formatRand(v)}</b><div className="bar" aria-hidden><div style={{ width: `${(Math.max(0, v) / max) * 100}%` }} /></div>{x.capped > 0 && <small className="limit">Only {formatRand(x.contributed)} of the {formatRand(x.contributed + x.capped)} you planned fits this account's limits</small>}{!x.taxIncluded && <small className="muted">tax not included</small>}{r.type === "ra" || r.type === "pension" ? <small className="muted">annuity tax not included</small> : null}</td>; })}</tr>)}</tbody></table></div>
-      {missingAll.length > 0 && <p className="callout">Some tax is not included because I need: {missingAll.join(", ")}. Add them under <b>Tax rules</b>, then <b>Your details</b>.</p>}
+      {missingAll.length > 0 && <p className="callout">Some of this is not included because I need: {missingAll.join(", ")}. Add or check them under <b>Tax rules</b> and <b>Your details</b>.</p>}
       {results.some(r => r.by.middle.capped > 0) && <p className="hint"><b>Some accounts cannot take everything you plan to pay in</b> (marked in the table). Money that does not fit is not counted anywhere in this comparison, so those totals look lower. It could go into another account.</p>}
-      {results.some(r => r.type === "ra" || r.type === "pension") && <p className="hint">For an RA or pension fund, the figure is after tax on the lump sum only. The rest becomes an annuity, which is taxed as income when it is paid, so it is not taken off here. Tax saved on contributions is shown separately below and is not in the balance.</p>}
+      {results.some(r => r.type === "ra" || r.type === "pension") && <p className="hint">For an RA or pension fund, the figure is after tax on the lump sum only. The rest becomes an annuity, which is taxed as income when it is paid, so it is not taken off here. Tax saved on contributions is not in the balance.</p>}
 
       <h3>Where the money goes</h3>
       <div className="toolbar"><label>Account<select value={chosen?.type} onChange={e => setPick({ ...pick, type: e.target.value as AccountType })}>{results.map(r => <option key={r.type} value={r.type}>{LABEL[r.type]}</option>)}</select></label>
@@ -141,7 +141,7 @@ function Detail({ x, years, inflation }: { x: AccountResult; years: number; infl
       <tr><th scope="row">{ra ? "− Tax on the lump sum" : x.type === "tfsa" ? "− Tax (none in a TFSA)" : "− Tax"}</th><td>{formatRand(taxCost)}</td></tr>
       <tr className="total"><th scope="row">= Left after fees and tax</th><td><b>{formatRand(x.afterTax)}</b> <small className="muted">({formatRand(toToday(x.afterTax, inflation, years))} in today's money)</small></td></tr></tbody></table>
     {x.capped > 0 && <p className="callout">A TFSA has limits. {formatRand(x.capped)} of what you planned to pay in over the period would not fit, so it is left out here. Paying in more than the limit attracts a 40% penalty.</p>}
-    {!x.taxIncluded && <p className="callout">Tax is not included here. I need: {x.missing.join(", ")}.</p>}
+    {x.missing.length > 0 && <p className="callout">Some of this is not included because I need: {x.missing.join(", ")}.</p>}
     {ra && x.lump && <p className="hint">At the end, up to one-third ({formatRand(x.lump.lumpSum)}) can be taken as a lump sum, with an estimated {formatRand(x.lump.tax)} tax. The other {formatRand(x.lump.annuity)} becomes an annuity, taxed as income when it is paid, which is not included.</p>}
     {ra && x.taxSaved !== null && <p className="paid">Tax saved on your contributions: <b>{formatRand(x.taxSaved)}</b> over {years} years. This money is not inside the balance above. You can keep it or invest it.</p>}
     <details><summary>Year by year</summary><div className="wide"><table><thead><tr><th>Year</th><th>Paid in so far</th><th>Balance</th><th>In today's money</th></tr></thead><tbody>

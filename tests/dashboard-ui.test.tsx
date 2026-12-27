@@ -38,6 +38,17 @@ describe("dashboard: where your money is", () => {
     await (await profileStore<Tx>(p.id, "transactions")).put({ id: "t", date: today(), type: "expense", accountId: "x", category: "Groceries", description: "", amount: 750_00, createdAt: "1" });
     const { box, root } = await mount(p.id); const t = strip(box.querySelector("[data-budget]")!.textContent); expect(t).toContain("750,00spentof"); expect(t).toContain("2000,00planned"); expect(t).toContain("1250,00left"); root.unmount();
   });
+  it("leaves future-dated transactions out of this month's budget too", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-05T10:00:00"));
+    const p = await setup("D2b"); await (await profileStore<Category>(p.id, "categories")).put({ id: "g", name: "Groceries", parentId: null, kind: "expense", order: 0, createdAt: "" });
+    await (await profileStore<Budget>(p.id, "budgets")).put({ id: "g", categoryId: "g", period: "monthly", amount: 2000_00 });
+    const ts = await profileStore<Tx>(p.id, "transactions");
+    await ts.put({ id: "t1", date: "2026-12-05", type: "expense", accountId: "x", category: "Groceries", description: "", amount: 750_00, createdAt: "1" });
+    await ts.put({ id: "t2", date: "2026-12-20", type: "expense", accountId: "x", category: "Groceries", description: "", amount: 500_00, createdAt: "2" });
+    const { box, root } = await mount(p.id), t = strip(box.querySelector("[data-budget]")!.textContent);
+    expect(t).toContain("750,00spentof"); expect(t).not.toContain("1250,00spentof");
+    expect(strip(box.querySelector('[data-month="expenses"]')!.textContent)).toContain("750,00"); root.unmount();
+  });
 });
 describe("dashboard: rates", () => {
   it("shows the repo rate, prime rate and inflation with their sources and dates", async () => {

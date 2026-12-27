@@ -12,7 +12,7 @@ export const TEMPLATES: Tpl[] = [
   a("cash", "Cash on hand", false, "Physical cash."),
   a("shares", "Shares", false, "Directly held shares."),
   a("property", "Property", false, "Value is your estimate of its market value."),
-  a("vehicle", "Vehicle", false, "Loses value over time. A depreciation calculator comes in a later phase."),
+  a("vehicle", "Vehicle", false, "Loses value over time. Use the depreciation calculator under Update value / history to estimate it."),
   a("valuables", "Jewellery / valuables", false, "Items you could sell."),
   l("credit-card", "Credit card", "Amount currently owed."),
   l("store-account", "Store account", "Amount currently owed."),

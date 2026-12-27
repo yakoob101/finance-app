@@ -25,7 +25,7 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
     const cid = f.category.trim() ? resolveCategory({ category: f.category }, cats) : null;
     if (f.category.trim() && !cid) return setErr(`No category named "${f.category.trim()}". Add it under Categories first.`);
     const old = plans.find(p => p.id === f.id);
-    await (await store()).put({ id: old?.id ?? uid(), kind: f.kind, name: f.name.trim(), amount, frequency: f.frequency, startDate: f.startDate || undefined, accountId: hits[0]?.id, categoryId: cid ?? undefined, done: old && old.startDate === (f.startDate || undefined) ? old.done ?? 0 : 0 });
+    await (await store()).put({ id: old?.id ?? uid(), kind: f.kind, name: f.name.trim(), amount, frequency: f.frequency, startDate: f.startDate || undefined, accountId: hits[0]?.id, categoryId: cid ?? undefined, done: old && old.startDate === (f.startDate || undefined) && old.frequency === f.frequency ? old.done ?? 0 : 0 });
     setF(blank); setErr(""); reload();
   };
   const edit = (p: Planned) => { setF({ id: p.id, kind: p.kind, name: p.name, amount: (p.amount / 100).toFixed(2), frequency: p.frequency, startDate: p.startDate ?? "", account: acc(p.accountId)?.name ?? "", category: catName(p.categoryId) }); window.scrollTo?.({ top: 0 }); };

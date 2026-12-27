@@ -27,9 +27,3 @@ export function valueOn(vals: Valuation[], itemId: string, date: string): Cents 
   }
   return best ? best.value : null;
 }
-/** Each item (accounts included) is counted once. Net worth = assets - liabilities. */
-export function netWorth(items: Item[], vals: Valuation[], date: string) {
-  let assets = 0, liabilities = 0;
-  for (const it of items) { const v = valueOn(vals, it.id, date) ?? 0; if (it.kind === "asset") assets += v; else liabilities += v; }
-  return { assets, liabilities, net: assets - liabilities };
-}
