@@ -25,13 +25,3 @@ export interface ProjectionSettings {
 }
 export interface Category { id: string; name: string; parentId: string | null; kind: "expense" | "income"; order: number; createdAt: string }
 export interface Budget { id: string; categoryId: string; period: "weekly" | "monthly"; amount: Cents }
-
-/** Latest value on or before `date` (carried forward). Same-day ties: most recently entered wins. */
-export function valueOn(vals: Valuation[], itemId: string, date: string): Cents | null {
-  let best: Valuation | null = null;
-  for (const v of vals) {
-    if (v.itemId !== itemId || v.date > date) continue;
-    if (!best || v.date > best.date || (v.date === best.date && v.createdAt >= best.createdAt)) best = v;
-  }
-  return best ? best.value : null;
-}

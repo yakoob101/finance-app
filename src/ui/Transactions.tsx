@@ -58,7 +58,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   }, [txs, updates, f, items, rangeStart, rangeEnd]);
   const sum = summarize(shown.filter((t): t is Tx => t.type !== "update"));
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
-  if (!liquidItems.length) return <section><h2>Transactions</h2><p className="hint">Add a liquid asset or mark a credit card as liquid under Assets or Liabilities before recording transactions.</p></section>;
+  const txSide = sideOfType(form.type) ?? undefined;
 
   const pick = (text: string, label: string): { id?: string; err?: string } => {
     const w = text.trim().toLowerCase(); if (!w) return {};
@@ -71,7 +71,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const changeType = (type: TxType) => setForm({ ...form, type, from: "", to: "" });
   const save = async () => {
     const amount = tryRand(form.amount), fr = rule.from === "none" ? {} : pick(form.from, "Account from"), to = rule.to === "none" ? {} : pick(form.to, "Account to");
-    const catId = resolveCategory({ category: form.category }, cats) ?? undefined;
+    const catId = resolveCategory({ category: form.category }, cats, txSide) ?? undefined;
     const draft = { date: form.date, type: form.type, ...fromFlow(form.type, fr.id, to.id), category: catId ? pathOf(cats, catId) : form.category.trim(), categoryId: catId, amount: amount ?? 0, description: form.description.trim(), notes: form.notes.trim() || undefined };
     const e = amount === null ? "Enter an amount like 250 or 1 250,50." : fr.err ?? to.err ?? validateTx(draft, items);
     if (e) return setErr(e);
@@ -114,7 +114,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const pickFile = async (file?: File) => {
     if (!file) return; const rows = parseCsv(await file.text());
     if (rows.length < 2) return setMsg("That file has no data rows.");
-    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: liquidItems[0].id });
+    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: liquidItems[0]?.id ?? "" });
   };
   const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats) : null;
   const doImport = async () => {
@@ -126,21 +126,22 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
 
   return <section><h2>Transactions</h2>
     <Intro>Record money coming in, going out and moving between your accounts. Pick a type first, and the form shows which accounts it needs. Every saved transaction updates your balances and net worth.</Intro>
-    <div className="form">
+    {liquidItems.length === 0 && <p className="hint">Add a liquid asset or mark a credit card as liquid under Assets or Liabilities before recording transactions.</p>}
+    {liquidItems.length > 0 && <div className="form">
       <label>Date<input type="date" value={form.date} onChange={e => set("date", e.target.value)} /><small className="fh">When the money moved.</small></label>
       <label>Type<select value={form.type} onChange={e => changeType(e.target.value as TxType)}>{TX_TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></label>
       <label>Account from{rule.from === "optional" ? " (optional)" : rule.from === "none" ? " (not needed)" : ""}<select disabled={rule.from === "none"} value={rule.from === "none" ? "" : form.from} onChange={e => set("from", e.target.value)}><option value="">{rule.from === "none" ? "Not needed" : "Choose a liquid account"}</option>{liquidItems.map(i => <option key={i.id} value={i.name}>{i.name}</option>)}</select></label>
       <label>Account to{rule.to === "optional" ? " (optional)" : rule.to === "none" ? " (not needed)" : ""}<select disabled={rule.to === "none"} value={rule.to === "none" ? "" : form.to} onChange={e => set("to", e.target.value)}><option value="">{rule.to === "none" ? "Not needed" : "Choose a liquid account"}</option>{liquidItems.map(i => <option key={i.id} value={i.name}>{i.name}</option>)}</select></label>
       <label>Amount (R)<input inputMode="decimal" value={form.amount} onChange={e => set("amount", e.target.value)} /><small className="fh">Always a positive number. The type sets the direction.</small></label>
-      <label>Category (optional)<input list="cats" value={form.category} onChange={e => set("category", e.target.value)} /><datalist id="cats">{cats.map(c => <option key={c.id} value={pathOf(cats, c.id)} />)}</datalist><small className="fh">Used for budgets. Pick from your list.</small>{form.category.trim() && !resolveCategory({ category: form.category }, cats) && <small className="hint">Not one of your categories yet, so budgets show it as uncategorised. Add it under Budgets.</small>}</label>
+      <label>Category (optional)<input list="cats" value={form.category} onChange={e => set("category", e.target.value)} /><datalist id="cats">{cats.filter(c => !txSide || c.kind === txSide).map(c => <option key={c.id} value={pathOf(cats, c.id)} />)}</datalist><small className="fh">Used for budgets. Pick from your list.</small>{form.category.trim() && !resolveCategory({ category: form.category }, cats, txSide) && <small className="hint">Not one of your categories yet, so budgets show it as uncategorised. Add it under Budgets.</small>}</label>
       <label>Description<input value={form.description} onChange={e => set("description", e.target.value)} /><small className="fh">For example, who you paid.</small></label>
       <label>Notes (optional)<input value={form.notes} onChange={e => set("notes", e.target.value)} /></label>
       <button type="button" onClick={save}>{form.id ? "Save changes" : "Save transaction"}</button>
       {form.id && <button type="button" className="ghost" onClick={() => { setForm(blank()); setErr(""); }}>Cancel edit</button>}
       <p className="hint">{TIPS[form.type]}</p>{err && <p className="err" role="alert">{err}</p>}
-    </div>
+    </div>}
     <div className="toolbar"><button className="ghost" onClick={download}>Export CSV</button>
-      <label>Import CSV<input type="file" accept=".csv,.txt,text/csv" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} /></label></div>
+      {liquidItems.length > 0 && <label>Import CSV<input type="file" accept=".csv,.txt,text/csv" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} /></label>}</div>
     {msg && <p className="hint" role="status">{msg}{deleted && <> <button className="ghost" onClick={undoRemove}>Undo</button></>}</p>}
     {imp && plan && <div className="sub"><h3>Import preview</h3>
       <p className="hint">Match your file's columns. Dates like 03/04/2026 are read as day/month/year. Without a Type column, negative amounts become expenses and positive amounts become income.</p>
@@ -162,7 +163,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
       <div className="wide"><table className="tx"><thead><tr><th>Date</th><th>Type</th><th>From → to</th><th>Details</th><th>Amount</th><th>Balance after</th><th></th></tr></thead><tbody>
         {shown.slice(0, limit).map(t => t.type === "update"
           ? <tr key={t.id}><td className="nw">{t.date}</td><td><span className="badge b-update">update</span></td><td>{assetLabel(t.itemId)}</td><td>{detailButton(`${t.id}-description`, "Description", `New value for ${name(t.itemId)}`)}</td><td className="amt nw update">{formatRand(t.value)}</td><td className="nw">{formatRand(t.value)}</td><td className="nw"><small className="muted">From Assets</small></td></tr>
-          : <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{detailButton(`${t.id}-description`, "Description", t.description)} {(() => { const id = resolveCategory(t, cats); return id ? detailButton(`${t.id}-category`, "Category", pathOf(cats, id)) : null; })()}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
+          : <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{detailButton(`${t.id}-description`, "Description", t.description)} {(() => { const id = resolveCategory(t, cats, sideOfType(t.type) ?? undefined); return id ? detailButton(`${t.id}-category`, "Category", pathOf(cats, id)) : null; })()}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
           <td className="nw">{after(t)}</td><td className="nw">{t.assetSale ? <small className="muted">Asset sale{t.assetSaleIncome ? " (income)" : ""}</small> : <><button className="ghost" onClick={() => edit(t)}>Edit</button><button className="ghost" onClick={() => remove(t, false)}>Delete</button><button className="ghost" onClick={() => remove(t, true)}>Revert</button></>}</td></tr>)}</tbody></table>
         {shown.length > limit && <p className="hint">Showing the latest {limit} of {shown.length}. <button className="ghost" onClick={() => setLimit(limit + 200)}>Show more</button> <button className="ghost" onClick={() => setLimit(shown.length)}>Show all</button></p>}</div>}
     <div className="sub"><h3><Tip t={G.valuation}>Balance check</Tip></h3>

@@ -18,6 +18,11 @@ describe("income tax estimate (2026/27)", () => {
   });
   it("older people get bigger rebates", () => { const a = incomeTax(rules, R(300_000), 40)!.tax, b = incomeTax(rules, R(300_000), 66)!.tax, c = incomeTax(rules, R(300_000), 76)!.tax; expect(a - b).toBe(R(9_765)); expect(b - c).toBe(R(3_249)); });
   it("gives the marginal and average rate", () => { expect(marginalRate(brackets, R(400_000))).toBe(0.31); const e = incomeTax(rules, R(400_000), 30)!; expect(e.marginal).toBe(0.31); expect(e.average).toBeCloseTo(e.tax / R(400_000)); });
+  it("charges nothing below the first bracket's threshold", () => {
+    const table = [{ min: R(10_000), base: 0, rate: 0.18 }];
+    expect(bracketTax(table, R(5_000))).toBe(0); expect(bracketTax(table, R(10_000))).toBe(0); expect(bracketTax(table, R(20_000))).toBe(R(1_800));
+    expect(marginalRate(table, R(5_000))).toBe(0); expect(marginalRate(table, R(10_000))).toBe(0);
+  });
   it("returns nothing rather than guessing when a needed rule is unconfirmed", () => {
     const unconfirmed = rules.map(x => (x.id === "tax.rebate_primary" ? { ...x, status: "unverified" as const } : x)); expect(incomeTax(unconfirmed, R(300_000), 30)).toBeNull();
   });

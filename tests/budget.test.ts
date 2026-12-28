@@ -31,6 +31,12 @@ describe("category tree", () => {
     expect(resolveCategory({ category: " rent " }, cats)).toBe("r"); expect(resolveCategory({ category: "nothing" }, cats)).toBeNull(); expect(resolveCategory({ category: "" }, cats)).toBeNull();
     expect(resolveCategory({ category: "Eggs" }, [...cats, cat("e2", "Eggs", "r")])).toBeNull();               // ambiguous name
   });
+  it("only matches categories on the transaction's side", () => {
+    expect(resolveCategory({ category: "Salary" }, cats, "expense")).toBeNull(); expect(resolveCategory({ category: "Salary" }, cats, "income")).toBe("sal");
+    expect(resolveCategory({ category: "Groceries" }, cats, "income")).toBeNull();
+    expect(resolveCategory({ categoryId: "sal", category: "Salary" }, cats, "expense")).toBeNull();   // a wrong-kind link does not count
+    expect(resolveCategory({ categoryId: "sal", category: "Groceries" }, cats, "expense")).toBe("g"); // but its text can still match
+  });
   it("reorders among siblings", () => {
     const up = swapOrder(cats, "m", -1); expect(up.map(c => [c.name, c.order]).sort()).toEqual([["Eggs", 1], ["Meat", 0]]); expect(swapOrder(cats, "e", -1)).toEqual([]); expect(swapOrder(cats, "o", 1)).toEqual([]);
   });
@@ -60,6 +66,10 @@ describe("actual spending", () => {
     expect(topTotal).toBe(50_00 + 100_00 + 70_00 + 30_00);                               // equals the sum of all expense transactions
   });
   it("sorts transaction types into sides", () => { expect(sideOf(tx({ id: "a", type: "fee" }))).toBe("expense"); expect(sideOf(tx({ id: "b", type: "interest" }))).toBe("income"); expect(sideOf(tx({ id: "c", type: "contribution" }))).toBeNull(); });
+  it("does not count an expense under an income category", () => {
+    const r = actuals([tx({ id: "bad", categoryId: "sal", category: "Salary", amount: 20_00 })], cats, "2026-10-01", "2026-10-31");
+    expect(r.direct.has("sal")).toBe(false); expect(r.none.expense).toBe(20_00); expect(r.direct.get("g") ?? 0).toBe(0);
+  });
 });
 describe("planned amounts", () => {
   const plan = (o: Partial<Planned>): Planned => ({ id: "p", kind: "expense", name: "x", amount: 0, frequency: "monthly", ...o });
@@ -71,6 +81,15 @@ describe("planned amounts", () => {
     const plans = [plan({ categoryId: "r", amount: 5000_00 }), plan({ id: "q", categoryId: "m", amount: 100_00, frequency: "weekly" })];
     expect(plannedFor("r", cats, [], plans, "monthly")).toBe(5000_00); expect(plannedFor("g", cats, [], plans, "monthly")).toBe(433_33);
     expect(plannedFor("o", cats, [], plans, "monthly")).toBeNull(); expect(plannedFor("sal", cats, [], plans, "monthly")).toBeNull();
+  });
+  it("counts a once-off plan in full only in the period containing its date", () => {
+    const plans = [plan({ categoryId: "r", amount: 12000_00, frequency: "once-off", startDate: "2026-10-15" })];
+    expect(plannedFor("r", cats, [], plans, "monthly", { start: "2026-09-01", end: "2026-09-30" })).toBeNull();
+    expect(plannedFor("r", cats, [], plans, "monthly", { start: "2026-10-01", end: "2026-10-31" })).toBe(12000_00);
+    expect(plannedFor("r", cats, [], plans, "monthly", { start: "2026-11-01", end: "2026-11-30" })).toBeNull();
+    expect(plannedFor("r", cats, [], plans, "weekly", { start: "2026-10-12", end: "2026-10-18" })).toBe(12000_00);
+    expect(plannedFor("r", cats, [], plans, "weekly", { start: "2026-10-19", end: "2026-10-25" })).toBeNull();
+    expect(plannedFor("r", cats, [], [{ ...plans[0], startDate: undefined }], "monthly", { start: "2026-10-01", end: "2026-10-31" })).toBeNull();
   });
 });
 describe("recurring plans stay separate from spending", () => {

@@ -132,6 +132,21 @@ describe("transactions screen", () => {
     expect((await loadAll(p.id)).vals).toHaveLength(0);
     root.unmount();
   });
+  it("keeps history, totals and CSV export visible when no account is marked liquid", async () => {
+    const p = await createProfile("NoLiquid");
+    const items: Item[] = [{ id: "car", kind: "asset", type: "vehicle", name: "Car", isAccount: false, liquid: false, createdAt: "" }];
+    const txs = [{ id: "t1", date: "2026-05-01", type: "expense" as const, accountId: "car", category: "", amount: 100_00, description: "Old expense", createdAt: "1" }];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [], planned: [], txs, cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    expect(box.textContent).toContain("before recording transactions");
+    expect(box.querySelectorAll("table.tx tbody tr")).toHaveLength(1);
+    expect([...box.querySelectorAll("button")].some(b => b.textContent === "Export CSV")).toBe(true);
+    expect([...box.querySelectorAll("button")].some(b => b.textContent === "Save transaction")).toBe(false);
+    await act(async () => { ([...box.querySelectorAll("table.tx button")].find(b => b.textContent === "Description") as HTMLButtonElement).click(); });
+    expect(box.textContent).toContain("Old expense");
+    expect(box.querySelector('[data-sum="Expenses"]')!.textContent).toContain("100,00");
+    root.unmount();
+  });
   it("shows the latest 200 rows at first and lets you show more", async () => {
     const p = await createProfile("Many");
     const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];

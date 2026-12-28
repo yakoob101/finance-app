@@ -118,7 +118,7 @@ export async function payPlan(pid: string, p: Planned, cats: Category[], date: I
   if (!p.accountId) throw new Error("Choose an account for this plan first (Edit).");
   const account = await (await profileStore<Item>(pid, "accounts")).get(p.accountId);
   if (!account || !isLiquidItem(account)) throw new Error("Choose a liquid account for this plan first (Edit).");
-  const type = p.kind === "expense" ? "expense" : "income", cid = p.categoryId && cats.some(c => c.id === p.categoryId) ? p.categoryId : undefined;
+  const type = p.kind === "expense" ? "expense" : "income", cid = p.categoryId && cats.some(c => c.id === p.categoryId && c.kind === p.kind) ? p.categoryId : undefined;
   const t: Tx = { id: uid(), date, type, ...fromFlow(type, p.kind === "expense" ? p.accountId : undefined, p.kind === "income" ? p.accountId : undefined), category: cid ? pathOf(cats, cid) : "", categoryId: cid, amount: p.amount, description: p.name, notes: "Recorded from a recurring plan", createdAt: nowISO() };
   await (await profileStore<Tx>(pid, "transactions")).put(t);
   const prevDone = p.done ?? 0;

@@ -17,7 +17,7 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
   const { items, cats, planned: plans } = data, [f, setF] = useState(blank), [err, setErr] = useState("");
   const set = (k: keyof typeof blank, v: string) => setF({ ...f, [k]: v });
   const store = () => profileStore<Planned>(pid, "recurring");
-  const acc = (id?: string) => items.find(i => i.id === id), catName = (id?: string) => (id && cats.some(c => c.id === id) ? pathOf(cats, id) : "");
+  const acc = (id?: string) => items.find(i => i.id === id), catName = (id?: string, kind?: Planned["kind"]) => (id && cats.some(c => c.id === id && (!kind || c.kind === kind)) ? pathOf(cats, id) : "");
   const changeAccount = async (p: Planned, accountId: string) => {
     await (await store()).put({ ...p, accountId: accountId || undefined });
     reload();
@@ -27,13 +27,13 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
     if (!f.name.trim()) return setErr("Enter a name."); if (amount === null || amount <= 0) return setErr("Enter an amount above 0.");
     if (f.startDate && !isValidDate(f.startDate)) return setErr("Enter a valid first due date.");
     if (f.account.trim() && hits.length !== 1) return setErr(hits.length ? "Two accounts share that name." : `No account is named "${f.account.trim()}".`);
-    const cid = f.category.trim() ? resolveCategory({ category: f.category }, cats) : null;
+    const cid = f.category.trim() ? resolveCategory({ category: f.category }, cats, f.kind) : null;
     if (f.category.trim() && !cid) return setErr(`No category named "${f.category.trim()}". Add it under Categories first.`);
     const old = plans.find(p => p.id === f.id);
     await (await store()).put({ id: old?.id ?? uid(), kind: f.kind, name: f.name.trim(), amount, frequency: f.frequency, startDate: f.startDate || undefined, accountId: hits[0]?.id, categoryId: cid ?? undefined, done: old && old.startDate === (f.startDate || undefined) && old.frequency === f.frequency ? old.done ?? 0 : 0 });
     setF(blank); setErr(""); reload();
   };
-  const edit = (p: Planned) => { setF({ id: p.id, kind: p.kind, name: p.name, amount: (p.amount / 100).toFixed(2), frequency: p.frequency, startDate: p.startDate ?? "", account: acc(p.accountId)?.name ?? "", category: catName(p.categoryId) }); window.scrollTo?.({ top: 0 }); };
+  const edit = (p: Planned) => { setF({ id: p.id, kind: p.kind, name: p.name, amount: (p.amount / 100).toFixed(2), frequency: p.frequency, startDate: p.startDate ?? "", account: acc(p.accountId)?.name ?? "", category: catName(p.categoryId, p.kind) }); window.scrollTo?.({ top: 0 }); };
   const advance = async (p: Planned, n = 1) => (await store()).put({ ...p, done: (p.done ?? 0) + n });
   const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState(""), [deleted, setDeleted] = useState<Planned | null>(null);
   const pay = async (p: Planned) => { try { const r = await payPlan(pid, p, cats, today()); setPaid({ plan: p, txId: r.txId }); setPayErr(""); reload(); } catch (e) { setPayErr((e as Error).message); } };
@@ -45,7 +45,7 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
     const filtered = plans.filter(p => p.kind === kind);
     if (!filtered.length) return <p className="hint">No {kind} added yet.</p>;
     return <div className="wide"><table><thead><tr><th>Name</th><th>Amount</th><th>How often</th><th>Next due</th><th>{kind === "expense" ? "Paid from account" : "Paid into account"}</th><th>Category</th><th></th></tr></thead><tbody>
-      {filtered.map(p => <tr key={p.id}><td>{p.name}</td><td>{formatRand(p.amount)}</td><td>{p.frequency}</td><td>{occurrence(p, p.done ?? 0) ?? "—"}</td><td><select aria-label={`${p.name} account`} value={p.accountId ?? ""} onChange={e => changeAccount(p, e.target.value)}><option value="">Choose a liquid account</option>{items.filter(isLiquidItem).map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></td><td>{catName(p.categoryId) || "—"}</td>
+      {filtered.map(p => <tr key={p.id}><td>{p.name}</td><td>{formatRand(p.amount)}</td><td>{p.frequency}</td><td>{occurrence(p, p.done ?? 0) ?? "—"}</td><td><select aria-label={`${p.name} account`} value={p.accountId ?? ""} onChange={e => changeAccount(p, e.target.value)}><option value="">Choose a liquid account</option>{items.filter(isLiquidItem).map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></td><td>{catName(p.categoryId, p.kind) || "—"}</td>
         <td className="nw"><button onClick={() => pay(p)} disabled={!isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false })} title={isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false }) ? undefined : "Edit this plan and choose a liquid account first"}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={() => edit(p)}>Edit</button><button className="ghost" onClick={() => remove(p)}>Delete</button></td></tr>)}</tbody></table></div>;
   };
   return <div>

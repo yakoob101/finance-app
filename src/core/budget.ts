@@ -32,12 +32,13 @@ export function pathOf(cats: Category[], id: string): string {
   return parts.join(" › ");
 }
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s*[>›]\s*/g, " › ");
-/** A transaction's category: its linked category, else a category whose full path or (unique) name matches its text. */
-export function resolveCategory(t: { categoryId?: string; category: string }, cats: Category[]): string | null {
-  if (t.categoryId && cats.some(c => c.id === t.categoryId)) return t.categoryId;
+/** A transaction's category: its linked category, else a category whose full path or (unique) name matches its text. Only categories of the transaction's side (income or expense) match. */
+export function resolveCategory(t: { categoryId?: string; category: string }, cats: Category[], side?: Side): string | null {
+  const pool = side ? cats.filter(c => c.kind === side) : cats;
+  if (t.categoryId && pool.some(c => c.id === t.categoryId)) return t.categoryId;
   const w = norm(t.category); if (!w) return null;
-  const byPath = cats.filter(c => norm(pathOf(cats, c.id)) === w); if (byPath.length === 1) return byPath[0].id;
-  const byName = cats.filter(c => norm(c.name) === w); return byName.length === 1 ? byName[0].id : null;
+  const byPath = pool.filter(c => norm(pathOf(cats, c.id)) === w); if (byPath.length === 1) return byPath[0].id;
+  const byName = pool.filter(c => norm(c.name) === w); return byName.length === 1 ? byName[0].id : null;
 }
 export const nextOrder = (cats: Category[], parent: string | null, kind?: Side) => Math.max(-1, ...kids(cats, parent, kind).map(c => c.order)) + 1;
 /** Moves a category up or down among its siblings. Returns the categories whose order changed. */
@@ -76,7 +77,7 @@ export function actuals(txs: Tx[], cats: Category[], start: ISODate, end: ISODat
   for (const t of txs) {
     if (t.date < start || t.date > end) continue;
     const side = sideOf(t); if (!side) continue;
-    const id = resolveCategory(t, cats);
+    const id = resolveCategory(t, cats, side);
     if (id) direct.set(id, (direct.get(id) ?? 0) + t.amount); else none[side] += t.amount;
   }
   return { direct, none };
@@ -86,12 +87,16 @@ export function rollup(cats: Category[], direct: Map<string, Cents>): Map<string
   const out = new Map<string, Cents>(), total = (id: string): Cents => { const hit = out.get(id); if (hit !== undefined) return hit; const v = (direct.get(id) ?? 0) + cats.filter(c => c.parentId === id).reduce((s, c) => s + total(c.id), 0); out.set(id, v); return v; };
   for (const c of cats) total(c.id); return out;
 }
-/** The planned amount for a period: the category's own budget if it has one; otherwise its recurring plans plus its subcategories' planned amounts; otherwise null. */
-export function plannedFor(id: string, cats: Category[], budgets: Budget[], plans: Planned[], period: Period): Cents | null {
+/** The planned amount for a period: the category's own budget if it has one; otherwise its recurring plans plus its subcategories' planned amounts; otherwise null. A once-off plan counts in full only in the period containing its date. */
+export function plannedFor(id: string, cats: Category[], budgets: Budget[], plans: Planned[], period: Period, range?: { start: ISODate; end: ISODate }): Cents | null {
   const b = budgets.find(x => x.categoryId === id); if (b) return convert(b.amount, b.period, period);
   let sum = 0, any = false;
-  for (const p of plans) if (p.categoryId === id) { sum += convert(p.amount, p.frequency, period); any = true; }
-  for (const c of kids(cats, id)) { const v = plannedFor(c.id, cats, budgets, plans, period); if (v !== null) { sum += v; any = true; } }
+  for (const p of plans) if (p.categoryId === id) {
+    if (p.frequency === "once-off") { if (!range || !p.startDate || p.startDate < range.start || p.startDate > range.end) continue; sum += p.amount; }
+    else sum += convert(p.amount, p.frequency, period);
+    any = true;
+  }
+  for (const c of kids(cats, id)) { const v = plannedFor(c.id, cats, budgets, plans, period, range); if (v !== null) { sum += v; any = true; } }
   return any ? sum : null;
 }
 

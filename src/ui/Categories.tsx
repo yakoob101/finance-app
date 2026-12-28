@@ -7,10 +7,14 @@ import { deleteCategory, restoreCategory, nowISO, uid, type Data, type DeletedCa
 import { Intro } from "./common";
 
 export function Categories({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
-  const cats = data.cats, [name, setName] = useState(""), [kind, setKind] = useState<Side>("expense"), [parent, setParent] = useState(""), [err, setErr] = useState(""), [deleted, setDeleted] = useState<{ what: string; data: DeletedCategories } | null>(null);
+  const cats = data.cats, [name, setName] = useState(""), [kind, setKind] = useState<Side>("expense"), [parent, setParent] = useState(""), [err, setErr] = useState(""), [deleted, setDeleted] = useState<{ what: string; data: DeletedCategories; blocked?: boolean } | null>(null);
   const store = () => profileStore<Category>(pid, "categories");
   const remove = async (c: Category) => { const d = await deleteCategory(pid, [c.id, ...descendants(cats, c.id)]); setDeleted({ what: c.name, data: d }); reload(); };
-  const undoRemove = async () => { if (!deleted) return; await restoreCategory(pid, deleted.data); setDeleted(null); reload(); };
+  const undoRemove = async () => {
+    if (!deleted || deleted.blocked) return;
+    if (deleted.data.cats.some(c => nameTaken(cats, c.parentId, c.name, c.kind))) { setDeleted({ ...deleted, blocked: true }); return; }
+    await restoreCategory(pid, deleted.data); setDeleted(null); reload();
+  };
   const parentCat = cats.find(c => c.id === parent), k = parentCat ? parentCat.kind : kind;
   const add = async (n: string, parentId: string | null, kd: Side) => {
     if (!n.trim()) { setErr("Enter a name."); return false; }
@@ -33,7 +37,7 @@ export function Categories({ pid, data, reload }: { pid: string; data: Data; rel
   };
   return <div>
     <Intro small>Group your spending the way you think about it, for example Groceries with Eggs, Meat and Milk inside. A category's total includes everything inside it. Use a template below to start quickly.</Intro>
-    {deleted && <p className="paid undo-note" role="status">Deleted "{deleted.what}"{deleted.data.cats.length > 1 ? ` and its ${deleted.data.cats.length - 1} subcategories` : ""}. Past transactions keep their text. <button className="ghost" onClick={undoRemove}>Undo</button></p>}
+    {deleted && <p className="paid undo-note" role="status">{deleted.blocked ? `Cannot undo deleting "${deleted.what}": a category with that name already exists there. Rename or remove the new one first.` : <>Deleted "{deleted.what}"{deleted.data.cats.length > 1 ? ` and its ${deleted.data.cats.length - 1} subcategories` : ""}. Past transactions keep their text. <button className="ghost" onClick={undoRemove}>Undo</button></>}</p>}
     <div className="form"><label>Name<input value={name} onChange={e => setName(e.target.value)} onKeyDown={async e => { if (e.key === "Enter" && await add(name, parent || null, k)) setName(""); }} /></label>
       <label>Type<select value={k} disabled={!!parentCat} onChange={e => setKind(e.target.value as Side)}><option value="expense">expense</option><option value="income">income</option></select></label>
       <label>Inside (optional)<select value={parent} onChange={e => setParent(e.target.value)}><option value="">Top level</option>{cats.map(c => <option key={c.id} value={c.id}>{pathOf(cats, c.id)}</option>)}</select></label>

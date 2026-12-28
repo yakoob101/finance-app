@@ -6,12 +6,12 @@ import { moneyOf, percentOf, tableOf, type Bracket, type Rule } from "./rules";
 
 /** Tax from a bracket table: base + rate x (income - threshold) for the highest bracket the income is above. */
 export function bracketTax(table: Bracket[], income: Cents): Cents {
-  if (income <= 0) return 0;
-  const rows = [...table].sort((a, b) => a.min - b.min); let hit = rows[0];
-  for (const x of rows) if (income > x.min) hit = x;
+  const rows = [...table].sort((a, b) => a.min - b.min);
+  if (income <= 0 || !rows.length || income <= rows[0].min) return 0;
+  let hit = rows[0]; for (const x of rows) if (income > x.min) hit = x;
   return hit.base + applyRate(income - hit.min, hit.rate);
 }
-export const marginalRate = (table: Bracket[], income: Cents): number => { const rows = [...table].sort((a, b) => a.min - b.min); let hit = rows[0]; for (const x of rows) if (income > x.min) hit = x; return hit.rate; };
+export const marginalRate = (table: Bracket[], income: Cents): number => { const rows = [...table].sort((a, b) => a.min - b.min); if (income <= 0 || !rows.length || income <= rows[0].min) return 0; let hit = rows[0]; for (const x of rows) if (income > x.min) hit = x; return hit.rate; };
 
 /** Income tax estimate. Returns null if a rule it needs is missing or unconfirmed. Medical credits and other credits are not included. */
 export function incomeTax(rules: Rule[], taxable: Cents, age: number) {

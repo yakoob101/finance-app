@@ -32,7 +32,7 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
   const where = groupBalances(data.items, data.vals, data.txs, t), change = changeSince(data.items, data.vals, data.txs, addMonths(t, -1), t);
   // this month's budget, using the same maths as the Budgets tab
   const { direct, none } = actuals(monthTxs, data.cats, start, end), roll = rollup(data.cats, direct), top = kids(data.cats, null, "expense");
-  const planned = top.map(c => plannedFor(c.id, data.cats, data.budgets, data.planned, "monthly")), hasBudget = planned.some(p => p !== null);
+  const planned = top.map(c => plannedFor(c.id, data.cats, data.budgets, data.planned, "monthly", { start, end })), hasBudget = planned.some(p => p !== null);
   const categoryBudget = planned.reduce<number>((a, p) => a + (p ?? 0), 0), spent = top.reduce((a, c) => a + (roll.get(c.id) ?? 0), 0) + none.expense;
   const budget = data.settings?.totalBudgetPeriod === "monthly" && data.settings.totalBudget !== undefined ? data.settings.totalBudget : categoryBudget;
   const hasTotalBudget = data.settings?.totalBudgetPeriod === "monthly" && data.settings.totalBudget !== undefined;

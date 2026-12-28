@@ -3,7 +3,9 @@ import { createProfile, listProfiles, profileStore } from "../src/core/profiles"
 import { PROFILE_STORES } from "../src/core/storage";
 import { backupJson, createBackup, readBackup, restoreBackup, freeProfileName, BACKUP_FORMAT } from "../src/core/backup";
 import { loadAll, loadPhotos, addItem, addValuation, deleteItem, restoreItem } from "../src/data";
-import type { Photo, Settings } from "../src/core/model";
+import type { Photo, Settings, TaxDetails, ProjectionSettings } from "../src/core/model";
+import type { MarketSettings } from "../src/core/market";
+import { BUILTIN_RULES, type Rule } from "../src/core/rules";
 
 describe("full backup and restore", () => {
   it("writes every store of every profile and restores them as new profiles", async () => {
@@ -13,6 +15,10 @@ describe("full backup and restore", () => {
     await addValuation(a.id, item.id, "2026-01-03", 1200_00);
     await (await profileStore<Photo>(a.id, "photos")).put({ id: "ph1", itemId: item.id, name: "pic.jpg", dataUrl: "data:image/jpeg;base64,AA==", createdAt: "1" });
     await (await profileStore<Settings>(a.id, "settings")).put({ id: "settings", name: "Main person", age: 30, birthMonth: 5, incomeAmount: 100, incomePeriod: "monthly", tutorialDone: true });
+    await (await profileStore<TaxDetails>(a.id, "settings")).put({ id: "taxdetails", resident: "yes", tfsaEarlier: 0, tfsaThisYearOutside: 0, interestOutside: 0 });
+    await (await profileStore<ProjectionSettings>(a.id, "settings")).put({ id: "projection", years: "20", start: "", contribution: "", freq: "monthly", timing: "end", escalation: "", inflation: "", rates: { conservative: "", middle: "", optimistic: "" }, accounts: ["savings", "tfsa", "ra"], fees: {} });
+    await (await profileStore<MarketSettings>(a.id, "settings")).put({ id: "market", rates: {}, fx: {} });
+    await (await profileStore<Rule>(a.id, "rules")).putMany(BUILTIN_RULES);
     await createProfile("Second");
 
     const text = await backupJson(), parsed = JSON.parse(text);
@@ -29,6 +35,7 @@ describe("full backup and restore", () => {
     expect(restored.items.map(i => i.name)).toEqual(["Bank"]);
     expect(restored.vals).toEqual(original.vals);
     expect(restored.settings).toEqual(original.settings);
+    expect(restored.rules).toEqual(original.rules);
     expect(await loadPhotos(made[0].id)).toHaveLength(1);
   });
 
@@ -44,6 +51,13 @@ describe("full backup and restore", () => {
     expect(freeProfileName("Home", taken)).toBe("Home (restored)");
     expect(freeProfileName("Home", taken)).toBe("Home (restored 2)");
     expect(freeProfileName("  ", taken)).toBe("Restored profile");
+
+    for (const len of [80, 70]) {
+      const long = "x".repeat(len), names = new Set([long]), got = freeProfileName(long, names);
+      expect(got).not.toBe(long); expect(got.length).toBeLessThanOrEqual(80); expect(got.endsWith(" (restored)")).toBe(true); expect(names.has(got)).toBe(true);
+      const again = freeProfileName(long, names);
+      expect(again).not.toBe(got); expect(again.length).toBeLessThanOrEqual(80); expect(again.endsWith(" (restored 2)")).toBe(true); expect(names.has(again)).toBe(true);
+    }
   });
 
   it("refuses files that are not complete backups before writing anything", async () => {
@@ -58,6 +72,20 @@ describe("full backup and restore", () => {
     expect(() => readBackup(JSON.stringify(damaged))).toThrow(/damaged photos data/);
     damaged.profiles[0].stores.photos = [{ name: "no id" }];
     expect(() => readBackup(JSON.stringify(damaged))).toThrow(/damaged photos data/);
+    const badAccount = JSON.parse(JSON.stringify(one)); badAccount.profiles[0].stores.accounts = [{ id: "a" }];
+    expect(() => readBackup(JSON.stringify(badAccount))).toThrow(/damaged accounts data/);
+    const loop = JSON.parse(JSON.stringify(one)); loop.profiles[0].stores.categories = [{ id: "a", name: "A", parentId: "a", kind: "expense", order: 0, createdAt: "" }];
+    expect(() => readBackup(JSON.stringify(loop))).toThrow(/damaged categories data/);
+    const orphan = JSON.parse(JSON.stringify(one)); orphan.profiles[0].stores.categories = [{ id: "a", name: "A", parentId: "missing", kind: "expense", order: 0, createdAt: "" }];
+    expect(() => readBackup(JSON.stringify(orphan))).toThrow(/damaged categories data/);
+    const goodCats = JSON.parse(JSON.stringify(one)); goodCats.profiles[0].stores.categories = [{ id: "p", name: "P", parentId: null, kind: "expense", order: 0, createdAt: "" }, { id: "c", name: "C", parentId: "p", kind: "expense", order: 0, createdAt: "" }];
+    expect(() => readBackup(JSON.stringify(goodCats))).not.toThrow();
+    const badSettings = JSON.parse(JSON.stringify(one)); badSettings.profiles[0].stores.settings = [{ id: "settings", name: "X" }, { id: "projection", years: "20" }];
+    expect(() => readBackup(JSON.stringify(badSettings))).toThrow(/damaged settings data/);
+    const badMarket = JSON.parse(JSON.stringify(one)); badMarket.profiles[0].stores.settings = [{ id: "market", rates: { repo: { value: 99 } }, fx: {} }];
+    expect(() => readBackup(JSON.stringify(badMarket))).toThrow(/damaged settings data/);
+    const badRule = JSON.parse(JSON.stringify(one)); badRule.profiles[0].stores.rules = [{ id: "r", accounts: ["tax"], title: "X", kind: "money" }];
+    expect(() => readBackup(JSON.stringify(badRule))).toThrow(/damaged rules data/);
     await expect(restoreBackup("{}")).rejects.toThrow();
     expect((await listProfiles()).length).toBe(before);
   });

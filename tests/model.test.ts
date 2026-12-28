@@ -1,13 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { isLiquidItem, valueOn, type Item, type Valuation } from "../src/core/model";
-import { netWorthTx } from "../src/core/transactions";
+import { isLiquidItem, type Item, type Valuation } from "../src/core/model";
+import { balanceOn, netWorthTx } from "../src/core/transactions";
 const item = (id: string, kind: "asset" | "liability", isAccount = false): Item => ({ id, kind, type: "x", name: id, isAccount, createdAt: "" });
 const val = (itemId: string, date: string, value: number, createdAt = "1"): Valuation => ({ id: itemId + date + createdAt, itemId, date, value, createdAt });
 describe("valuation history", () => {
   const vs = [val("a", "2026-01-01", 100_00), val("a", "2026-03-01", 150_00), val("a", "2026-03-01", 160_00, "2")];
-  it("carries the last value forward", () => expect(valueOn(vs, "a", "2026-02-15")).toBe(100_00));
-  it("is null before the first valuation", () => expect(valueOn(vs, "a", "2025-12-31")).toBeNull());
-  it("later entry wins on the same day", () => expect(valueOn(vs, "a", "2026-03-01")).toBe(160_00));
+  const a = item("a", "asset");
+  it("carries the last value forward", () => expect(balanceOn(a, vs, [], "2026-02-15").expected).toBe(100_00));
+  it("is zero before the first valuation", () => expect(balanceOn(a, vs, [], "2025-12-31").expected).toBe(0));
+  it("later entry wins on the same day", () => expect(balanceOn(a, vs, [], "2026-03-01").expected).toBe(160_00));
 });
 describe("net worth", () => {
   it("is assets minus liabilities, counting each item once", () => {

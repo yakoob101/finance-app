@@ -2,7 +2,7 @@ import { parseRand, toPlain } from "./money";
 import { isValidDate } from "./dates";
 import { isLiquidItem, type Category, type Item } from "./model";
 import { pathOf, resolveCategory } from "./budget";
-import { TX_TYPES, INCOME_LIKE, validateTx, flow, fromFlow, type Tx, type TxDraft, type TxType } from "./transactions";
+import { TX_TYPES, INCOME_LIKE, validateTx, flow, fromFlow, sideOfType, type Tx, type TxDraft, type TxType } from "./transactions";
 
 export function parseCsv(text: string): string[][] {
   const t = text.replace(/^\uFEFF/, ""), first = t.split(/\r?\n/, 1)[0] ?? "";
@@ -48,7 +48,7 @@ export function guessMap(h: string[]): ColMap {
   const f = (re: RegExp) => h.findIndex(x => re.test(x.trim()));
   return { date: f(/date/i), amount: f(/amount|value/i), description: f(/desc|narrat|detail|reference/i), type: f(/^type$/i), account: f(/^(from_?)?account$|^from$/i), counter: f(/to.?account|^to$|counter/i), category: f(/categor/i), notes: f(/note/i) };
 }
-const catFields = (text: string, cats: Category[], clean = (s: string) => s) => { const name = clean(text), id = resolveCategory({ category: name }, cats); return id ? { category: pathOf(cats, id), categoryId: id } : { category: name }; };
+const catFields = (text: string, cats: Category[], clean = (s: string) => s, side?: "income" | "expense") => { const name = clean(text), id = resolveCategory({ category: name }, cats, side); return id ? { category: pathOf(cats, id), categoryId: id } : { category: name }; };
 const dupKey = (t: TxDraft) => [t.date, t.type, t.accountId, t.counterAccountId ?? "", t.amount, t.description.trim().toLowerCase()].join("|");
 
 /** Without a type column, a negative amount is an expense and a positive one is income. Rows already saved are skipped as duplicates. */
@@ -74,7 +74,7 @@ export function buildImport(rows: string[][], map: ColMap, items: Item[], existi
     const c = look(map.counter); if (c.err) return fail(c.err);
     let from = a.id, to = c.id;
     if (!to && (INCOME_LIKE.includes(type) || type === "contribution")) { to = from; from = undefined; }   // one account column: it is the account that receives the money
-    const draft: TxDraft = { date, type, ...fromFlow(type, from, to), ...catFields(cell(map.category), cats, unsafed), amount: Math.abs(amt), description: unsafed(cell(map.description)), notes: unsafed(cell(map.notes)) || undefined };
+    const draft: TxDraft = { date, type, ...fromFlow(type, from, to), ...catFields(cell(map.category), cats, unsafed, sideOfType(type) ?? undefined), amount: Math.abs(amt), description: unsafed(cell(map.description)), notes: unsafed(cell(map.notes)) || undefined };
     const err = validateTx(draft, items); if (err) return fail(err);
     const k = dupKey(draft), left = seen.get(k) ?? 0;
     if (left > 0) { seen.set(k, left - 1); duplicates++; return; }

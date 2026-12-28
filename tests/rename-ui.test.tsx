@@ -70,6 +70,23 @@ describe("renaming assets and liabilities", () => {
     await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(1));
     expect((await loadAll(p.id)).txs).toHaveLength(1); root.unmount();
   });
+  it("refuses to undo deleting an item when a new item has taken its name", async () => {
+    const p = await setup("UndoDup"); await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1000_00);
+    const { box, root } = await mount(p.id); await nav(box, "Assets"); await open(box, "Bank");
+    await press(itemRow(box, "Bank"), "Delete asset");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(0));
+    expect(box.querySelector('[role=status]')!.textContent).toContain('Deleted "Bank"');
+    const form = box.querySelector(".form") as HTMLElement;
+    const name = [...form.querySelectorAll("label")].find(l => l.textContent!.startsWith("Name"))!.querySelector("input") as HTMLInputElement;
+    const val = [...form.querySelectorAll("label")].find(l => l.textContent!.startsWith("Current value"))!.querySelector("input") as HTMLInputElement;
+    await type(name, "Bank"); await type(val, "50"); await press(form, "Add");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(1));
+    const note = box.querySelector('[role=status]') as HTMLElement;
+    await press(note, "Undo");
+    expect(note.textContent).toContain("Cannot undo"); expect([...note.querySelectorAll("button")].some(b => b.textContent === "Undo")).toBe(false);
+    expect((await loadAll(p.id)).items).toHaveLength(1);
+    root.unmount();
+  });
   it("will not add a second item with a name you already use", async () => {
     const p = await setup("Rn7"); await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1);
     const { box, root } = await mount(p.id); await nav(box, "Assets"); const form = box.querySelector(".form") as HTMLElement;

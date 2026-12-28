@@ -1,6 +1,6 @@
 import type { Cents } from "./money";
 import type { ISODate } from "./dates";
-import { addDays, dayNumber, isValidDate } from "./dates";
+import { dayNumber, isValidDate } from "./dates";
 
 export type AccountKind = "ra" | "pension" | "tfsa" | "savings" | "tax";
 export const ACCOUNT_KINDS: AccountKind[] = ["tax", "tfsa", "ra", "pension", "savings"];
@@ -147,4 +147,3 @@ export function parseRules(text: string): { rules: Rule[]; error: string | null 
 }
 /** Rules from a file or edit that differ from the built-in ones (identical ones need not be stored). */
 export const differsFromBuiltin = (x: Rule) => { const b = BUILTIN_RULES.find(y => y.id === x.id); return !b || JSON.stringify(b) !== JSON.stringify(x); };
-export const addDaysISO = addDays;

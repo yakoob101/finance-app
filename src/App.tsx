@@ -89,6 +89,7 @@ export default function App() {
     setEasterEggsEnabled(enabled => !enabled);
   };
   if (!s) return err ? <main className="card"><h1>My Money</h1><p className="err" role="alert">Could not open your saved data on this device: {err}. Check that private browsing or blocked storage is not stopping it, then reload.</p></main> : null;
-  if (!s.pid || adding) return <Onboarding first={!s.pid} onCancel={s.pid ? () => setAdding(false) : undefined} onDone={async () => { setAdding(false); await refresh(); }} />;
-  return <Main pid={s.pid} profiles={s.profiles} refresh={refresh} onNew={() => setAdding(true)} easterEggsEnabled={easterEggsEnabled} onToggleEasterEggs={toggleEasterEggs} />;
+  const active = s.profiles.find(p => p.id === s.pid);
+  if (!active || adding) return <Onboarding first={!active} onCancel={active ? () => setAdding(false) : undefined} onDone={async () => { setAdding(false); await refresh(); }} />;
+  return <Main pid={active.id} profiles={s.profiles} refresh={refresh} onNew={() => setAdding(true)} easterEggsEnabled={easterEggsEnabled} onToggleEasterEggs={toggleEasterEggs} />;
 }

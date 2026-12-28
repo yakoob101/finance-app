@@ -43,13 +43,15 @@ describe("budget vs actual", () => {
     const p = await createProfile("BV3"); await (await profileStore<Category>(p.id, "categories")).put(cat("g", "Groceries"));
     await (await profileStore<Budget>(p.id, "budgets")).put({ id: "g", categoryId: "g", period: "monthly", amount: 3000_00 });
     const ts = await profileStore<Tx>(p.id, "transactions");
-    await ts.put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Groceries", description: "", amount: 300_00, createdAt: "1" });
-    await ts.put({ id: "2", date: addDays(today(), 1), type: "expense", accountId: "x", category: "Groceries", description: "", amount: 450_00, createdAt: "1" });
+    await ts.put({ id: "1", date: today(), type: "expense", accountId: "x", category: "Groceries", description: "Today lunch", amount: 300_00, createdAt: "1" });
+    await ts.put({ id: "2", date: addDays(today(), 1), type: "expense", accountId: "x", category: "Groceries", description: "Tomorrow lunch", amount: 450_00, createdAt: "1" });
     const { box, root } = await mount(p.id);
     await vi.waitFor(() => expect(row(box, "Groceries")).toBeTruthy());
     expect(strip(row(box, "Groceries").textContent)).toContain("300,00");
     expect(strip(row(box, "Groceries").textContent)).not.toContain("750,00");
     expect(strip(box.querySelector('[data-total="expense"]')!.textContent)).toContain("300,00");
+    await press(box, "Show expenses");
+    expect(box.textContent).toContain("Today lunch"); expect(box.textContent).not.toContain("Tomorrow lunch");
     root.unmount();
   });
   it("sets a budget for a subcategory and shows when it is exceeded", async () => {
@@ -93,6 +95,22 @@ describe("categories", () => {
     await act(async () => { ([...grocRow.querySelectorAll("button")].find(b => b.textContent === "Delete") as HTMLButtonElement).click(); });
     await vi.waitFor(async () => expect((await loadAll(p.id)).cats.map(c => c.name)).toEqual([]));   // the parent, its subcategories and the nested Rent are all gone
     expect(before).toBe(6);
+    root.unmount();
+  });
+  it("refuses to undo deleting a category when a new category has taken its name", async () => {
+    const p = await createProfile("CatUndo"); const { box, root } = await mount(p.id);
+    await press(box, "Categories");
+    await type(box.querySelector(".form input") as HTMLInputElement, "Rent"); await press(box, "Add category");
+    await vi.waitFor(() => expect(box.querySelector(".catrow")).toBeTruthy());
+    const catRow = box.querySelector(".catrow") as HTMLElement;
+    await act(async () => { ([...catRow.querySelectorAll("button")].find(b => b.textContent === "Delete") as HTMLButtonElement).click(); });
+    await vi.waitFor(async () => expect((await loadAll(p.id)).cats).toHaveLength(0));
+    await type(box.querySelector(".form input") as HTMLInputElement, "Rent"); await press(box, "Add category");
+    await vi.waitFor(() => expect(box.querySelector(".catrow")).toBeTruthy());
+    const note = [...box.querySelectorAll("[role=status]")].find(n => n.textContent!.includes('Deleted "Rent"')) as HTMLElement;
+    await press(note, "Undo");
+    expect([...box.querySelectorAll("[role=status]")].find(n => n.textContent!.includes("Cannot undo"))).toBeTruthy();
+    expect((await loadAll(p.id)).cats).toHaveLength(1);
     root.unmount();
   });
 });

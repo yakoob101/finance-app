@@ -1,7 +1,6 @@
 import { applyRate, type Cents } from "./money";
-import { incomeTax, retirementLimit } from "./taxcheck";
+import { bracketTax, incomeTax, retirementLimit } from "./taxcheck";
 import { moneyOf, percentOf, tableOf, type Rule } from "./rules";
-import { bracketTax } from "./taxcheck";
 
 export type Freq = "weekly" | "monthly" | "annual";
 export const ACCOUNT_TYPES = ["savings", "investment", "tfsa", "ra", "pension"] as const;

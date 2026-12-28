@@ -24,7 +24,7 @@ export function BudgetView({ pid, data, reload }: { pid: string; data: Data; rel
     setDeleted(tx); reload();
   };
   const undoExpense = async () => { if (!deleted) return; await (await profileStore<Tx>(pid, "transactions")).put(deleted); setDeleted(null); reload(); };
-  const expensesFor = (ids: Set<string>) => txs.filter(t => t.date >= start && t.date <= end && sideOf(t) === "expense" && ids.has(resolveCategory(t, cats) ?? ""));
+  const expensesFor = (ids: Set<string>) => txs.filter(t => t.date >= start && t.date <= countedTo && sideOf(t) === "expense" && ids.has(resolveCategory(t, cats, "expense") ?? ""));
   const expenseDetails = (key: string, label: string, txsToShow: Tx[]) => <tr key={`${key}expenses`}><td colSpan={5}>
     <div className="list"><b>Expenses for {label}</b>{txsToShow.length ? txsToShow.map(t => <div key={t.id} className="toolbar">
       <span>{t.date} · {t.description || (t.type === "fee" ? "Fee" : "Expense")}</span><b>{formatRand(t.amount)}</b>
@@ -48,7 +48,7 @@ export function BudgetView({ pid, data, reload }: { pid: string; data: Data; rel
     const out: ReactNode[] = [];
     const walk = (parent: string | null, depth: number) => {
       for (const c of kids(cats, parent, parent === null ? kind : undefined)) {
-        const subs = kids(cats, c.id).length, pl = plannedFor(c.id, cats, budgets, plans, period), sp = roll.get(c.id) ?? 0, own = budgets.find(b => b.categoryId === c.id), isOpen = open.includes(c.id), show = showExpenses === c.id;
+        const subs = kids(cats, c.id).length, pl = plannedFor(c.id, cats, budgets, plans, period, { start, end }), sp = roll.get(c.id) ?? 0, own = budgets.find(b => b.categoryId === c.id), isOpen = open.includes(c.id), show = showExpenses === c.id;
         const categoryExpenses = kind === "expense" ? expensesFor(new Set([c.id, ...descendants(cats, c.id)])) : [];
         out.push(<tr key={c.id}><td style={{ paddingLeft: `${depth * 1.4 + 0.2}rem` }}>
             {subs ? <button className="ghost chev" aria-expanded={isOpen} aria-label={`${isOpen ? "Collapse" : "Expand"} ${c.name}`} onClick={() => setOpen(isOpen ? open.filter(x => x !== c.id) : [...open, c.id])}>{isOpen ? "▾" : "▸"}</button> : <span className="chev" />}{c.name}</td>
@@ -70,7 +70,7 @@ export function BudgetView({ pid, data, reload }: { pid: string; data: Data; rel
     return out;
   };
   const section = (kind: Side) => {
-    const top = kids(cats, null, kind), planned = top.map(c => plannedFor(c.id, cats, budgets, plans, period)), any = planned.some(p => p !== null);
+    const top = kids(cats, null, kind), planned = top.map(c => plannedFor(c.id, cats, budgets, plans, period, { start, end })), any = planned.some(p => p !== null);
     const categoryTotal = planned.reduce<number>((s, p) => s + (p ?? 0), 0), totalPlanned = kind === "expense" && totalBudget !== null ? totalBudget : categoryTotal, spent = top.reduce((s, c) => s + (roll.get(c.id) ?? 0), 0) + none[kind];
     const hasTotal = any || (kind === "expense" && totalBudget !== null);
     return <div className="wide" key={kind}><h3>{kind === "expense" ? "Expenses" : "Income"}</h3>

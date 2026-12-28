@@ -34,12 +34,12 @@ export async function setActiveProfile(id: string) {
 }
 /** Deletes the profile and ALL its data. Switches active profile to another one if available. */
 export async function deleteProfile(id: string) {
-  await (await profiles()).delete(id);
   await deleteProfileDb(id);
   if ((await getActiveProfileId()) === id) {
-    const next = (await listProfiles())[0];
+    const next = (await listProfiles()).find(p => p.id !== id);
     await (await app()).put({ id: "active", profileId: next?.id ?? null });
   }
+  await (await profiles()).delete(id);
 }
 /** Typed access to one store inside one profile's isolated database. */
 export async function profileStore<T extends { id: string }>(profileId: string, store: StoreName) {

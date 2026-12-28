@@ -52,7 +52,7 @@ function Row({ pid, item, all, vals, txs, photos, plans, reload, onDeleted }: { 
       return { key: t.id, date: t.date, at: t.createdAt, what: t.type + (t.description ? `: ${t.description}` : ""), amount: `${e < 0 ? "−" : "+"}${formatRand(Math.abs(e))}`, del: "" };
     })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
   const last = events.find(e => e.date <= today())?.date;
-  const remove = async () => { const d = await deleteItem(pid, item.id); if (d) onDeleted(d); };
+  const remove = async () => { const d = await deleteItem(pid, item.id); if (d) { onDeleted(d); reload(); } };
   const save = async () => {
     if (item.soldAt) return;
     const n = tryRand(v);
@@ -108,7 +108,7 @@ function Items({ pid, kind, data, reload, onDeleted }: { pid: string; kind: Kind
 
 export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggleEasterEggs }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void; easterEggsEnabled?: boolean; onToggleEasterEggs?: () => void | Promise<void> }) {
   const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [loadErr, setLoadErr] = useState(""), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
-  const [undo, setUndo] = useState<{ snap: DeletedItem; msg: string } | null>(null), [backupMsg, setBackupMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [undo, setUndo] = useState<{ snap: DeletedItem; msg: string; blocked?: boolean } | null>(null), [backupMsg, setBackupMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const data = loaded?.pid === pid ? loaded.data : null;
   const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) { setLoaded({ pid: p, data: d }); setLoadErr(""); } }).catch(e => { if (n === seq.current) setLoadErr((e as Error).message || "Could not load your data."); }); };
   useEffect(() => { auto.current = false; setTour(null); setLoadErr(""); setUndo(null); setBackupMsg(null); reload(); return () => { seq.current++; }; }, [pid]);   // switching profiles starts fresh, including the tutorial
@@ -149,10 +149,10 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
           <button className="ghost" onClick={exportBackup}>Export backup (JSON)</button>
           <label className="filebtn">Restore backup<input type="file" accept=".json,application/json" aria-label="Restore backup" onChange={e => { importBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>
           {backupMsg && <p className={backupMsg.bad ? "err" : "hint"} role={backupMsg.bad ? "alert" : "status"}>{backupMsg.text}</p>}
-          <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
+          <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { try { await deleteProfile(pid); refresh(); } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not delete the profile.", bad: true }); } } }}>Delete profile</button></div></details></div></header>
     <StorageNote pid={pid} version={data} />
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
-    {undo && <p className="paid undo-note" role="status">{undo.msg} <button className="ghost" onClick={async () => { await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></p>}
+    {undo && <p className="paid undo-note" role="status">{undo.msg}{!undo.blocked && <> <button className="ghost" onClick={async () => { const name = undo.snap.item.name.trim().toLowerCase(); if (data.items.some(i => i.name.trim().toLowerCase() === name)) { setUndo({ ...undo, blocked: true, msg: `Cannot undo deleting "${undo.snap.item.name}": you already have something with that name. Rename or remove the new one first.` }); return; } await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></>}</p>}
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
     {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} onDeleted={onDeleted} />}
     {tab === "budgets" && <Budgets key={pid} pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
