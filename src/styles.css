@@ -161,3 +161,9 @@ table.proj td{min-width:11rem}table.proj td .bar{margin:.35rem 0 .2rem}table.pro
 .ratebar{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin:.8rem 0}.rate{border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:8px;padding:.6rem .9rem;background:#fff;display:flex;flex-direction:column;gap:.15rem}
 .rate>span{font-weight:600}.rate>b{font-size:1.35rem;font-variant-numeric:tabular-nums}.rate small{color:var(--mute)}.rate a{color:var(--blue)}.rate .stale{color:var(--amber);font-weight:600}
 .renamebar{margin:0 0 1rem}.renameform{display:grid;grid-template-columns:minmax(12rem,1fr) auto;gap:.6rem;align-items:end;max-width:34rem}
+
+/* ---- storage notice, backup menu and undo ---- */
+.storage-note{margin:-.5rem 0 .6rem;font-size:.85rem}
+.menu-body .filebtn,.nav .filebtn{font-weight:600;font-size:.92rem;color:var(--ink);padding:.15rem 0}
+.menu-body .filebtn input{max-width:10.5rem}
+.undo-note{margin:.4rem 0 .8rem}

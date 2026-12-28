@@ -13,8 +13,14 @@ export function parseRand(input: string): Cents {
   return m[1] ? -cents : cents;
 }
 
-const fmt = new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR" });
+// All currency formatting lives here, so another currency or locale only has to change this file.
+export const LOCALE = "en-ZA", CURRENCY = "ZAR";
+const fmt = new Intl.NumberFormat(LOCALE, { style: "currency", currency: CURRENCY });
+const compact = new Intl.NumberFormat(LOCALE, { style: "currency", currency: CURRENCY, notation: "compact", maximumFractionDigits: 1 });
+const fmtUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 export const formatRand = (c: Cents): string => fmt.format(c / 100);
+export const formatCompactRand = (c: Cents): string => compact.format(c / 100);
+export const formatUsd = (dollars: number): string => fmtUsd.format(dollars);
 
 export const sum = (xs: Cents[]): Cents => xs.reduce((a, b) => a + b, 0);
 

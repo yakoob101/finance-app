@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { formatRand } from "../core/money";
+import { formatRand, formatUsd } from "../core/money";
 import { actuals, dueNow, kids, periodRange, plannedFor, rollup } from "../core/budget";
 import { addMonths } from "../core/dates";
 import { effectiveRules } from "../core/rules";
@@ -7,14 +7,13 @@ import { balanceOn, netWorthTx, summarize } from "../core/transactions";
 import { changeSince, groupBalances } from "../core/overview";
 import { isLiquidItem, type Planned } from "../core/model";
 import { payPlan, undoPay, type Data } from "../data";
-import { G, MONTHS, Tip, today, type BudgetSub, type Tab } from "./common";
+import { G, MONTHS, Tip, today, usePhotos, type BudgetSub, type Tab } from "./common";
 import { RatesPanel } from "./RatesPanel";
-
-const formatUsd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
 export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEnabled = true, celebrityNetWorth, darkKnightTheme = false }: { pid?: string; data: Data; go: (t: Tab, sub?: BudgetSub) => void; reload?: () => void; onHideChecklist: () => void; easterEggsEnabled?: boolean; celebrityNetWorth?: number; darkKnightTheme?: boolean }) {
   const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
   const [moneyBills, setMoneyBills] = useState<{ id: string; kind: "money" | "rock" | "flame" | "batarang"; left: number; delay: number; rotation: number }[]>([]);
+  const photos = usePhotos(pid, data);
   const t = today(), rules = useMemo(() => effectiveRules(data.rules), [data.rules]);
   const nw = netWorthTx(data.items, data.vals, data.txs, t), { start, end } = periodRange("monthly", t);
   const displayedNetWorth = celebrityNetWorth ?? nw.net;
@@ -25,7 +24,7 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
     const value = balanceOn(item, data.vals, data.txs, t).expected;
     return !best || value > best.value ? { id: item.id, name: item.name, value } : best;
   }, null);
-  const biggestAssetPhoto = biggestAsset ? data.photos?.find(p => p.itemId === biggestAsset.id) : undefined;
+  const biggestAssetPhoto = biggestAsset ? photos.find(p => p.itemId === biggestAsset.id) : undefined;
   const biggestLiability = data.items.filter(i => i.kind === "liability").reduce<{ name: string; value: number } | null>((best, item) => {
     const value = balanceOn(item, data.vals, data.txs, t).expected;
     return !best || value > best.value ? { name: item.name, value } : best;
@@ -68,7 +67,7 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
     <section className="panel networth">
       {moneyBills.map(bill => <span className={`money-bill ${bill.kind}`} key={bill.id} style={{ left: `${bill.left}%`, animationDelay: `${bill.delay}ms`, rotate: `${bill.rotation}deg` }} aria-hidden="true">{bill.kind === "money" ? "$" : bill.kind === "rock" ? "🪨" : bill.kind === "flame" ? "🔥" : ""}</span>)}
       <div className="networth-headline"><div><p className="label"><Tip t={G.netWorth}>Net worth</Tip> today</p>
-        <button className={"big networth-trigger" + (celebrityNetWorth !== undefined ? " celebrity-networth" : displayedNetWorth < 0 ? " neg" : "")} type="button" aria-label="Drop money" onClick={dropMoney}>{celebrityNetWorth !== undefined ? formatUsd.format(celebrityNetWorth) : formatRand(displayedNetWorth)}</button></div>
+        <button className={"big networth-trigger" + (celebrityNetWorth !== undefined ? " celebrity-networth" : displayedNetWorth < 0 ? " neg" : "")} type="button" aria-label="Drop money" onClick={dropMoney}>{celebrityNetWorth !== undefined ? formatUsd(celebrityNetWorth) : formatRand(displayedNetWorth)}</button></div>
         <div className="expendable"><p className="label">Expendable assets</p><p className="expendable-value" data-expendable>{formatRand(expendableAssets)}</p><small>Liquid assets</small></div></div>
       {total ? <><p className="plain">You own {formatRand(nw.assets)} and owe {formatRand(nw.liabilities)}.</p>
         <div className="ownbar" role="img" aria-label={`You own ${formatRand(nw.assets)} and owe ${formatRand(nw.liabilities)}`}><div className="own" style={{ width: `${ownPct}%` }} /><div className="owe" style={{ width: `${100 - ownPct}%` }} /></div></>

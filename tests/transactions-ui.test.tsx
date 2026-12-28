@@ -113,8 +113,6 @@ describe("transactions screen", () => {
     const p = await createProfile("R");
     const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];
     const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
-    const originalConfirm = window.confirm;
-    window.confirm = vi.fn(() => true);
     await act(async () => { const Wrap = () => { const [d, setD] = useState<Data>({ items, vals: [], planned: [], txs: [], cats: [], budgets: [], rules: [] });
       return <Transactions pid={p.id} data={d} reload={async () => setD({ ...d, txs: (await loadAll(p.id)).txs })} />; }; root.render(<Wrap />); });
     const ctl = (label: string, tag = "input") => [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))!.querySelector(tag) as HTMLInputElement & HTMLSelectElement;
@@ -127,7 +125,24 @@ describe("transactions screen", () => {
     expect(box.textContent).not.toContain("Reversible expense");
     expect(box.textContent).toContain("BankR 0,00 R 0,00R 0,00");
     expect(box.textContent).toContain("Transaction reverted and affected account balance(s) recorded.");
-    window.confirm = originalConfirm;
+    expect((await loadAll(p.id)).vals).toHaveLength(1);
+    await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Undo")!.click(); await new Promise(r => setTimeout(r, 60)); });
+    expect(box.textContent).toContain("Reversible expense");
+    expect(box.textContent).toContain("Transaction restored.");
+    expect((await loadAll(p.id)).vals).toHaveLength(0);
+    root.unmount();
+  });
+  it("shows the latest 200 rows at first and lets you show more", async () => {
+    const p = await createProfile("Many");
+    const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];
+    const txs = Array.from({ length: 205 }, (_, i) => ({ id: `t${i}`, date: "2026-05-01", type: "expense" as const, accountId: "bank", category: "", amount: 100 + i, description: `Row ${i}`, createdAt: "1" }));
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [], planned: [], txs, cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    expect(box.querySelectorAll("table.tx tbody tr")).toHaveLength(200);
+    expect(box.textContent).toContain("Showing the latest 200 of 205.");
+    await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Show more")!.click(); });
+    expect(box.querySelectorAll("table.tx tbody tr")).toHaveLength(205);
+    expect(box.textContent).not.toContain("Show more");
     root.unmount();
   });
 });

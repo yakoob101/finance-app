@@ -35,20 +35,23 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
   };
   const edit = (p: Planned) => { setF({ id: p.id, kind: p.kind, name: p.name, amount: (p.amount / 100).toFixed(2), frequency: p.frequency, startDate: p.startDate ?? "", account: acc(p.accountId)?.name ?? "", category: catName(p.categoryId) }); window.scrollTo?.({ top: 0 }); };
   const advance = async (p: Planned, n = 1) => (await store()).put({ ...p, done: (p.done ?? 0) + n });
-  const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
+  const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState(""), [deleted, setDeleted] = useState<Planned | null>(null);
   const pay = async (p: Planned) => { try { const r = await payPlan(pid, p, cats, today()); setPaid({ plan: p, txId: r.txId }); setPayErr(""); reload(); } catch (e) { setPayErr((e as Error).message); } };
   const undo = async () => { if (!paid) return; await undoPay(pid, paid.plan, paid.txId); setPaid(null); reload(); };
+  const remove = async (p: Planned) => { await (await store()).delete(p.id); setDeleted(p); reload(); };
+  const undoRemove = async () => { if (!deleted) return; await (await store()).put(deleted); setDeleted(null); reload(); };
   const due = plans.filter(p => isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false })).map(p => ({ p, d: dueNow(p, today()) })).filter(x => x.d.length);
   const planTable = (kind: Planned["kind"]) => {
     const filtered = plans.filter(p => p.kind === kind);
     if (!filtered.length) return <p className="hint">No {kind} added yet.</p>;
     return <div className="wide"><table><thead><tr><th>Name</th><th>Amount</th><th>How often</th><th>Next due</th><th>{kind === "expense" ? "Paid from account" : "Paid into account"}</th><th>Category</th><th></th></tr></thead><tbody>
       {filtered.map(p => <tr key={p.id}><td>{p.name}</td><td>{formatRand(p.amount)}</td><td>{p.frequency}</td><td>{occurrence(p, p.done ?? 0) ?? "—"}</td><td><select aria-label={`${p.name} account`} value={p.accountId ?? ""} onChange={e => changeAccount(p, e.target.value)}><option value="">Choose a liquid account</option>{items.filter(isLiquidItem).map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></td><td>{catName(p.categoryId) || "—"}</td>
-        <td className="nw"><button onClick={() => pay(p)} disabled={!isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false })} title={isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false }) ? undefined : "Edit this plan and choose a liquid account first"}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={() => edit(p)}>Edit</button><button className="ghost" onClick={async () => { if (confirm(`Delete the plan "${p.name}"? Transactions already recorded stay.`)) { await (await store()).delete(p.id); reload(); } }}>Delete</button></td></tr>)}</tbody></table></div>;
+        <td className="nw"><button onClick={() => pay(p)} disabled={!isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false })} title={isLiquidItem(acc(p.accountId) ?? { kind: "asset", type: "", liquid: false }) ? undefined : "Edit this plan and choose a liquid account first"}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={() => edit(p)}>Edit</button><button className="ghost" onClick={() => remove(p)}>Delete</button></td></tr>)}</tbody></table></div>;
   };
   return <div>
     <Intro small><Tip t={G.planned}>Income and expense plans</Tip> are reminders for money coming in or going out. Choose once-off for something that happens one time, or choose a repeating frequency like rent or salary. Nothing counts as earned or spent until you press Pay now, which records it as a real transaction dated today. Pay now only records the payment in this app. It does not move money in your bank.</Intro>
-    {paid && <p className="paid" role="status">Recorded {formatRand(paid.plan.amount)} for {paid.plan.name} on {today()}. <button className="ghost" onClick={undo}>Undo</button></p>}{payErr && <p className="err" role="alert">{payErr}</p>}
+    {paid && <p className="paid" role="status">Recorded {formatRand(paid.plan.amount)} for {paid.plan.name} on {today()}. <button className="ghost" onClick={undo}>Undo</button></p>}
+    {deleted && <p className="paid undo-note" role="status">Deleted the plan "{deleted.name}". Transactions already recorded stay. <button className="ghost" onClick={undoRemove}>Undo</button></p>}{payErr && <p className="err" role="alert">{payErr}</p>}
     {due.length > 0 && <div className="sub"><h3>Due now</h3><ul className="list">{due.map(({ p, d }) => <li key={p.id}><span>{p.name} <small className="muted">due {d[0]}{d.length > 1 ? `, ${d.length - 1} more after that` : ""}</small></span><b>{formatRand(p.amount)}</b>
       <button onClick={() => pay(p)}>{p.kind === "expense" ? "Pay now" : "Mark received"}</button><button className="ghost" onClick={async () => { await advance(p); reload(); }}>Skip</button></li>)}</ul></div>}
     <div className="sub"><h3>{f.id ? "Edit income/expense" : "Add income/expense"}</h3>

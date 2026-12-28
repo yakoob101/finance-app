@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { fromDayNumber } from "../core/dates";
+import { formatCompactRand } from "../core/money";
 export interface ChartPoint { x: number; y: number; est?: boolean }
 export interface Line { name: string; color: string; dashed?: boolean; points: ChartPoint[] }
 const L = 74, R = 16, T = 14, B = 32, MAXZ = 30;
-const compact = new Intl.NumberFormat("en-ZA", { style: "currency", currency: "ZAR", notation: "compact", maximumFractionDigits: 1 });
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export function niceTicks(min: number, max: number, n = 4): number[] {
@@ -77,7 +77,7 @@ export function LineChart({ lines, format, label }: { lines: Line[]; format: (c:
       <svg ref={svgRef} width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} tabIndex={0} onKeyDown={key} style={{ cursor: zoomed ? "grab" : "default" }}
         onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => { drag.current = null; setHover(null); }}>
         <defs><clipPath id={clipId}><rect x={L} y={T} width={pw} height={ph} /></clipPath></defs>
-        {yTicks.map(v => <g key={v}><line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} className="grid" /><text x={L - 8} y={sy(v) + 4} textAnchor="end" className="axis">{compact.format(v / 100)}</text></g>)}
+        {yTicks.map(v => <g key={v}><line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} className="grid" /><text x={L - 8} y={sy(v) + 4} textAnchor="end" className="axis">{formatCompactRand(v)}</text></g>)}
         {Array.from({ length: nx }, (_, i) => { const x = vx0 + (i * (vx1 - vx0)) / (nx - 1); return <text key={i} x={sx(x)} y={H - 8} textAnchor={i === 0 ? "start" : i === nx - 1 ? "end" : "middle"} className="axis">{fromDayNumber(x)}</text>; })}
         <g clipPath={`url(#${clipId})`}>
           {lines.map(l => { const p = [...l.points].sort((a, b) => a.x - b.x); return <g key={l.name}>

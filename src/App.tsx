@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { listProfiles, getActiveProfileId, renameProfile, type Profile } from "./core/profiles";
+import { requestPersistentStorage } from "./core/storage";
+import { subscribeChanges } from "./core/sync";
 import { Onboarding } from "./ui/Onboarding";
 import { Main } from "./ui/Main";
 const EASTER_EGG_1 = /6(\s*)7/g;
@@ -10,7 +12,8 @@ export default function App() {
   const [s, setS] = useState<{ profiles: Profile[]; pid: string | null } | null>(null), [adding, setAdding] = useState(false), [err, setErr] = useState("");
   const [easterEggsEnabled, setEasterEggsEnabled] = useState(() => { try { return localStorage.getItem("easter-eggs-enabled") !== "false"; } catch { return true; } });
   const refresh = async () => { try { setS({ profiles: await listProfiles(), pid: await getActiveProfileId() }); setErr(""); } catch (e) { setErr((e as Error).message || "Could not open your saved data."); } };
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => { refresh(); void requestPersistentStorage(); }, []);   // ask the browser to keep this site's data, if it allows it
+  useEffect(() => subscribeChanges(() => { refresh(); }), []);
   useEffect(() => { try { localStorage.setItem("easter-eggs-enabled", String(easterEggsEnabled)); } catch { /* storage blocked: keep the choice for this session */ } }, [easterEggsEnabled]);
   useEffect(() => {
     const profile = s?.pid ? s.profiles.find(p => p.id === s.pid) : undefined;

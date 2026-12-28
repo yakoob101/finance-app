@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { formatRand } from "../core/money";
-import { isLiquidItem, type Item, type Kind, type Planned, type Valuation } from "../core/model";
+import { isLiquidItem, type Item, type Kind, type Photo, type Planned, type Valuation } from "../core/model";
 import { balanceOn, netWorthTx, postings, type Tx } from "../core/transactions";
 import { typeLabel } from "../core/templates";
 import { profileStore, renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
-import { loadAll, addItem, addValuation, deleteItem, deleteValuation, patchSettings, renameItem, sellAsset, type Data } from "../data";
+import { loadAll, addItem, addValuation, deleteItem, restoreItem, deleteValuation, patchSettings, renameItem, sellAsset, type Data, type DeletedItem } from "../data";
+import { backupJson, restoreBackup } from "../core/backup";
+import { isStoragePersisted, storageUsage } from "../core/storage";
+import { subscribeChanges } from "../core/sync";
 import { Transactions } from "./Transactions";
 import { Budgets } from "./Budgets";
 import { Rules } from "./Rules";
 import { Projections } from "./Projections";
 import { Photos } from "./Photos";
 import { Depreciation } from "./Depreciation";
-import { G, Tip, ItemForm, Intro, today, tryRand, localDay, type BudgetSub, type Tab } from "./common";
+import { G, Tip, ItemForm, Intro, today, tryRand, localDay, usePhotos, type BudgetSub, type Tab } from "./common";
 import { Overview } from "./Overview";
 import { Tutorial } from "./Tutorial";
 
@@ -26,7 +29,7 @@ const CELEBRITY_NAMES = new Set(Object.keys(CELEBRITY_NET_WORTH_USD));
 const DARK_KNIGHT_NAMES = new Set(["batman", "dark knight", "bruce wayne"]);
 const originalProfileNameKey = (id: string) => `easter-eggs-original-name:${id}`;
 
-function Row({ pid, item, all, vals, txs, photos, plans, reload }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; photos: NonNullable<Data["photos"]>; plans: Planned[]; reload: () => void }) {
+function Row({ pid, item, all, vals, txs, photos, plans, reload, onDeleted }: { pid: string; item: Item; all: Item[]; vals: Valuation[]; txs: Tx[]; photos: Photo[]; plans: Planned[]; reload: () => void; onDeleted: (d: DeletedItem) => void }) {
   const [open, setOpen] = useState(false), [d, setD] = useState(today()), [v, setV] = useState(""), [err, setErr] = useState("");
   const [selling, setSelling] = useState(false), [saleAmount, setSaleAmount] = useState(""), [saleAccount, setSaleAccount] = useState(""), [saleIncome, setSaleIncome] = useState(false), [saleErr, setSaleErr] = useState("");
   const [renaming, setRenaming] = useState(false), [nm, setNm] = useState(item.name), [nmErr, setNmErr] = useState("");
@@ -48,7 +51,8 @@ function Row({ pid, item, all, vals, txs, photos, plans, reload }: { pid: string
       const e = postings(t).filter(p => p.accountId === item.id).reduce((s, p) => s + p.delta, 0) * sign;
       return { key: t.id, date: t.date, at: t.createdAt, what: t.type + (t.description ? `: ${t.description}` : ""), amount: `${e < 0 ? "−" : "+"}${formatRand(Math.abs(e))}`, del: "" };
     })].sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at));
-  const last = events.find(e => e.date <= today())?.date, linked = txs.filter(t => t.accountId === item.id || t.counterAccountId === item.id).length, linkedPlans = plans.filter(p => p.accountId === item.id).length;
+  const last = events.find(e => e.date <= today())?.date;
+  const remove = async () => { const d = await deleteItem(pid, item.id); if (d) onDeleted(d); };
   const save = async () => {
     if (item.soldAt) return;
     const n = tryRand(v);
@@ -84,32 +88,52 @@ function Row({ pid, item, all, vals, txs, photos, plans, reload }: { pid: string
         <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
       {item.kind === "asset" && !item.soldAt && <><Photos pid={pid} item={item} onChange={reload} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
         <Depreciation currentValue={cur ?? 0} onRecord={async v => { await addValuation(pid, item.id, today(), v); reload(); }} /></details></>}
-      <button className="danger" onClick={async () => { if (confirm(`Delete "${item.name}" and its history?${linked ? ` This also deletes ${linked} linked transaction${linked === 1 ? "" : "s"}.` : ""}${linkedPlans ? ` This also unlinks ${linkedPlans} repeating plan${linkedPlans === 1 ? "" : "s"} that used it.` : ""}`)) { await deleteItem(pid, item.id); reload(); } }}>Delete {item.kind}</button>
+      <button className="danger" onClick={remove}>Delete {item.kind}</button>
     </div>}
   </li>;
 }
 
-function Items({ pid, kind, data, reload }: { pid: string; kind: Kind; data: Data; reload: () => void }) {
-  const items = data.items.filter(i => i.kind === kind);
+function Items({ pid, kind, data, reload, onDeleted }: { pid: string; kind: Kind; data: Data; reload: () => void; onDeleted: (d: DeletedItem) => void }) {
+  const items = data.items.filter(i => i.kind === kind), photos = usePhotos(pid, data);
   const activeItems = items.filter(i => !i.soldAt), soldItems = items.filter(i => i.soldAt);
   const sections = kind === "asset" ? [["Liquid assets", activeItems.filter(isLiquidItem)], ["Non-liquid assets", activeItems.filter(i => !isLiquidItem(i))]] as const : [["Liabilities", items]] as const;
   return <section><h2>{kind === "asset" ? <Tip t={G.assets}>Assets</Tip> : <Tip t={G.liabilities}>Liabilities</Tip>}</h2>
     <Intro>{kind === "asset" ? "Things you own that have value. Choose whether each item is liquid and available for transactions. Add its value today, then record a new value whenever it changes." : "Money you owe, such as a credit card, loan or home loan. Choose whether the item is available for transactions. Enter the amount you still owe today; payments you record as transactions lower it automatically."}</Intro>
     <ItemForm kind={kind} taken={data.items.map(i => i.name)} onAdd={async i => { await addItem(pid, { kind, type: i.type, name: i.name, isAccount: i.isAccount, liquid: i.liquid }, today(), i.value); reload(); }} />
     {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3><Tip t={t === "Liquid assets" ? "Liquid means easy to turn into cash or spend." : "Non-liquid means not easy to turn into cash or spend."}>{t}</Tip></h3>}
-      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={data.photos ?? []} plans={data.planned} reload={reload} />)}</ul> : <p className="hint">{kind === "asset" ? t === "Liquid assets" ? "No liquid assets yet. Add cash, a bank account or savings, or mark an item as liquid." : "No non-liquid assets yet. Add property, a vehicle or valuables." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
-    {kind === "asset" && soldItems.length > 0 && <details className="sub"><summary>Sold assets ({soldItems.length})</summary><ul className="items">{soldItems.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={data.photos ?? []} plans={data.planned} reload={reload} />)}</ul></details>}
+      {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={photos} plans={data.planned} reload={reload} onDeleted={onDeleted} />)}</ul> : <p className="hint">{kind === "asset" ? t === "Liquid assets" ? "No liquid assets yet. Add cash, a bank account or savings, or mark an item as liquid." : "No non-liquid assets yet. Add property, a vehicle or valuables." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
+    {kind === "asset" && soldItems.length > 0 && <details className="sub"><summary>Sold assets ({soldItems.length})</summary><ul className="items">{soldItems.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={photos} plans={data.planned} reload={reload} onDeleted={onDeleted} />)}</ul></details>}
   </section>;
 }
 
 export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggleEasterEggs }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void; easterEggsEnabled?: boolean; onToggleEasterEggs?: () => void | Promise<void> }) {
   const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [loadErr, setLoadErr] = useState(""), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
+  const [undo, setUndo] = useState<{ snap: DeletedItem; msg: string } | null>(null), [backupMsg, setBackupMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const data = loaded?.pid === pid ? loaded.data : null;
   const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) { setLoaded({ pid: p, data: d }); setLoadErr(""); } }).catch(e => { if (n === seq.current) setLoadErr((e as Error).message || "Could not load your data."); }); };
-  useEffect(() => { auto.current = false; setTour(null); setLoadErr(""); reload(); return () => { seq.current++; }; }, [pid]);   // switching profiles starts fresh, including the tutorial
+  useEffect(() => { auto.current = false; setTour(null); setLoadErr(""); setUndo(null); setBackupMsg(null); reload(); return () => { seq.current++; }; }, [pid]);   // switching profiles starts fresh, including the tutorial
   useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
+  useEffect(() => subscribeChanges(() => { reload(); refresh(); }), [pid]);   // another tab saved or switched profile: reload what is on screen
+  useEffect(() => { if (!undo) return; const timer = setTimeout(() => setUndo(null), 15000); return () => clearTimeout(timer); }, [undo]);
   if (!data) return loadErr ? <main className="card"><h1>My Money</h1><p className="err" role="alert">Could not load this profile's data: {loadErr}</p></main> : null;
   const me = profiles.find(p => p.id === pid)!, go = (t: Tab, s?: BudgetSub) => { setTab(t); if (s) setSub(s); };
+  const onDeleted = (d: DeletedItem) => {
+    const txs = d.txs.length, plans = d.plans.length;
+    setUndo({ snap: d, msg: `Deleted "${d.item.name}" and its history${txs ? `, including ${txs} linked transaction${txs === 1 ? "" : "s"}` : ""}${plans ? `; ${plans} repeating plan${plans === 1 ? "" : "s"} unlinked` : ""}.` });
+  };
+  const exportBackup = async () => {
+    try {
+      const url = URL.createObjectURL(new Blob([await backupJson()], { type: "application/json" })), a = document.createElement("a");
+      a.href = url; a.download = `my-money-backup-${today()}.json`; a.click(); URL.revokeObjectURL(url);
+      setBackupMsg({ text: "Backup downloaded. Keep it somewhere safe." });
+    } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not make the backup.", bad: true }); }
+  };
+  const importBackup = async (f?: File) => {
+    if (!f) return;
+    if (f.size > 100 * 1024 * 1024) return setBackupMsg({ text: "That backup file is over 100 MB, which is too big.", bad: true });
+    try { const made = await restoreBackup(await f.text()); setBackupMsg({ text: `Restored ${made.length} profile${made.length === 1 ? "" : "s"}: ${made.map(x => x.name).join(", ")}.` }); refresh(); }
+    catch (e) { setBackupMsg({ text: (e as Error).message || "Could not restore that backup.", bad: true }); }
+  };
   const celebrityNetWorth = easterEggsEnabled ? CELEBRITY_NET_WORTH_USD[me.name.trim().toLowerCase()] : undefined;
   const darkKnightTheme = easterEggsEnabled && DARK_KNIGHT_NAMES.has(me.name.trim().toLowerCase());
   const closeTour = async () => { setTour(null); await patchSettings(pid, { tutorialDone: true }); reload(); };
@@ -122,14 +146,30 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
         <details className="menu"><summary>Profile options</summary><div className="menu-body">
           <button className="ghost" onClick={onNew}>New profile</button>
           <button className="ghost" onClick={async () => { const n = prompt("Rename profile", me.name), clean = n?.trim(); if (clean) { try { const wasCelebrity = CELEBRITY_NAMES.has(me.name.trim().toLowerCase()), isCelebrity = CELEBRITY_NAMES.has(clean.toLowerCase()); if (isCelebrity && !wasCelebrity) localStorage.setItem(originalProfileNameKey(pid), me.name); else if (!isCelebrity) localStorage.removeItem(originalProfileNameKey(pid)); await renameProfile(pid, clean); refresh(); } catch (e) { alert((e as Error).message); } } }}>Rename profile</button>
+          <button className="ghost" onClick={exportBackup}>Export backup (JSON)</button>
+          <label className="filebtn">Restore backup<input type="file" accept=".json,application/json" aria-label="Restore backup" onChange={e => { importBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          {backupMsg && <p className={backupMsg.bad ? "err" : "hint"} role={backupMsg.bad ? "alert" : "status"}>{backupMsg.text}</p>}
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { await deleteProfile(pid); refresh(); } }}>Delete profile</button></div></details></div></header>
+    <StorageNote pid={pid} version={data} />
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
+    {undo && <p className="paid undo-note" role="status">{undo.msg} <button className="ghost" onClick={async () => { await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></p>}
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
-    {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} />}
+    {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} onDeleted={onDeleted} />}
     {tab === "budgets" && <Budgets key={pid} pid={pid} data={data} reload={reload} sub={sub} onSub={setSub} />}
     {tab === "projections" && <Projections key={pid} pid={pid} data={data} reload={reload} />}
     {tab === "rules" && <Rules key={pid} pid={pid} data={data} reload={reload} />}
     {tab === "transactions" && <Transactions key={pid} pid={pid} data={data} reload={reload} />}
     {tour !== null && <Tutorial step={tour} setStep={setTour} onClose={closeTour} go={go} />}
   </div>;
+}
+
+const bytesText = (n: number) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function StorageNote({ pid, version }: { pid: string; version: unknown }) {
+  const [info, setInfo] = useState<{ persisted: boolean; usage: number; quota: number } | null>(null);
+  useEffect(() => {
+    let live = true; setInfo(null);
+    Promise.all([isStoragePersisted(), storageUsage()]).then(([persisted, use]) => { if (live) setInfo({ persisted, usage: use?.usage ?? 0, quota: use?.quota ?? 0 }); });
+    return () => { live = false; };
+  }, [pid, version]);
+  return <p className="hint storage-note">{info?.persisted ? "Stored on this device and protected from automatic cleanup." : "Stored only on this device, not backed up."}{info ? ` About ${bytesText(info.usage)} used${info.quota ? ` (browser allowance ${bytesText(info.quota)})` : ""}.` : ""} Use Export backup in Profile options to keep a copy.</p>;
 }

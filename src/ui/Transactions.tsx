@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatRand } from "../core/money";
 import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, balanceAfterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
 import { pathOf, resolveCategory } from "../core/budget";
 import { parseCsv, toCsv, exportRows, buildImport, guessMap, type ColMap } from "../core/csv";
 import { addDays, addMonths } from "../core/dates";
 import { profileStore } from "../core/profiles";
-import { isLiquidItem } from "../core/model";
+import { isLiquidItem, type Valuation } from "../core/model";
 import { addValuation, uid, nowISO, type Data } from "../data";
-import { today, tryRand, Tip, G, Intro } from "./common";
+import { today, tryRand, Tip, G, Intro, usePhotos } from "./common";
 
 const TIPS: Record<TxType, string> = {
   income: "Money you earn, like salary. It comes from outside, so only \"Account to\" (where it lands) is used. Counts as income.",
@@ -29,14 +29,15 @@ const ACTIVITY_RANGES = [{ value: "all", label: "All activity" }, { value: "day"
 const blank = () => ({ id: "", date: today(), type: "expense" as TxType, from: "", to: "", category: "", amount: "", description: "", notes: "" });
 
 export function Transactions({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
-  const { items, vals, cats } = data;
-  const photos = data.photos ?? [];
+  const { items, vals, cats } = data, photos = usePhotos(pid, data);
   const liquidItems = items.filter(isLiquidItem);
   const txs = data.txs, [f, setF] = useState({ q: "", type: "", accountId: "", from: "", to: "" });
   const [activityRange, setActivityRange] = useState<(typeof ACTIVITY_RANGES)[number]["value"]>("all");
-  const [detailOpen, setDetailOpen] = useState("");
+  const [detailOpen, setDetailOpen] = useState(""), [limit, setLimit] = useState(200);
+  const [deleted, setDeleted] = useState<{ tx: Tx; vals: string[] } | null>(null);
   const [form, setForm] = useState(blank()), [err, setErr] = useState("");
   const [imp, setImp] = useState<{ rows: string[][]; map: ColMap; acc: string } | null>(null), [msg, setMsg] = useState("");
+  useEffect(() => { setLimit(200); }, [f, activityRange]);
   const store = () => profileStore<Tx>(pid, "transactions");
   const load = () => reload();   // reload everything so balances and net worth update
   const name = (id?: string) => items.find(i => i.id === id)?.name ?? "—";
@@ -76,21 +77,27 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
     if (e) return setErr(e);
     const old = txs.find(t => t.id === form.id);
     await (await store()).put({ ...draft, id: old?.id ?? uid(), createdAt: old?.createdAt ?? nowISO() });
-    setForm(blank()); setErr(""); load();
+    setForm(blank()); setErr(""); setDeleted(null); load();
   };
   const remove = async (t: Tx, recordBalances: boolean) => {
-    if (!confirm(recordBalances ? "Revert this transaction and record the affected account balance(s)?" : "Delete this transaction?")) return;
-    const remaining = txs.filter(x => x.id !== t.id);
+    const remaining = txs.filter(x => x.id !== t.id), added: string[] = [];
     await (await store()).delete(t.id);
     if (recordBalances) {
       const ids = [...new Set([t.accountId, t.counterAccountId].filter((id): id is string => !!id))];
       for (const id of ids) {
         const item = items.find(x => x.id === id);
-        if (item) await addValuation(pid, id, today(), balanceAfterTx(item, vals, remaining, { ...t, date: today(), createdAt: nowISO() }).expected);
+        if (item) added.push(await addValuation(pid, id, today(), balanceAfterTx(item, vals, remaining, { ...t, date: today(), createdAt: nowISO() }).expected));
       }
     }
+    setDeleted({ tx: t, vals: added });
     setMsg(recordBalances ? "Transaction reverted and affected account balance(s) recorded." : "Transaction deleted.");
     load();
+  };
+  const undoRemove = async () => {
+    if (!deleted) return;
+    await (await store()).put(deleted.tx);
+    if (deleted.vals.length) await (await profileStore<Valuation>(pid, "valuations")).deleteMany(deleted.vals);
+    setDeleted(null); setMsg("Transaction restored."); load();
   };
   const nm = (id?: string) => items.find(i => i.id === id)?.name ?? "";
   const edit = (t: Tx) => { const f = flow(t); setForm({ id: t.id, date: t.date, type: t.type, from: nm(f.from), to: nm(f.to), category: t.categoryId && cats.some(c => c.id === t.categoryId) ? pathOf(cats, t.categoryId) : t.category, amount: (t.amount / 100).toFixed(2), description: t.description, notes: t.notes ?? "" }); window.scrollTo?.({ top: 0 }); };
@@ -134,7 +141,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
     </div>
     <div className="toolbar"><button className="ghost" onClick={download}>Export CSV</button>
       <label>Import CSV<input type="file" accept=".csv,.txt,text/csv" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} /></label></div>
-    {msg && <p className="hint" role="status">{msg}</p>}
+    {msg && <p className="hint" role="status">{msg}{deleted && <> <button className="ghost" onClick={undoRemove}>Undo</button></>}</p>}
     {imp && plan && <div className="sub"><h3>Import preview</h3>
       <p className="hint">Match your file's columns. Dates like 03/04/2026 are read as day/month/year. Without a Type column, negative amounts become expenses and positive amounts become income.</p>
       <div className="form">{FIELDS.map(([k, label]) => <label key={k}>{label}<select value={imp.map[k]} onChange={e => setImp({ ...imp, map: { ...imp.map, [k]: Number(e.target.value) } })}><option value={-1}>(none)</option>{imp.rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></label>)}
@@ -153,11 +160,11 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
       <label>To<input type="date" value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label></div>
     {shown.length === 0 ? <p className="hint">{txs.length || vals.length ? "No transactions match these filters." : "No transactions yet. Add one above or import a CSV."}</p> :
       <div className="wide"><table className="tx"><thead><tr><th>Date</th><th>Type</th><th>From → to</th><th>Details</th><th>Amount</th><th>Balance after</th><th></th></tr></thead><tbody>
-        {shown.slice(0, 200).map(t => t.type === "update"
+        {shown.slice(0, limit).map(t => t.type === "update"
           ? <tr key={t.id}><td className="nw">{t.date}</td><td><span className="badge b-update">update</span></td><td>{assetLabel(t.itemId)}</td><td>{detailButton(`${t.id}-description`, "Description", `New value for ${name(t.itemId)}`)}</td><td className="amt nw update">{formatRand(t.value)}</td><td className="nw">{formatRand(t.value)}</td><td className="nw"><small className="muted">From Assets</small></td></tr>
           : <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{detailButton(`${t.id}-description`, "Description", t.description)} {(() => { const id = resolveCategory(t, cats); return id ? detailButton(`${t.id}-category`, "Category", pathOf(cats, id)) : null; })()}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
           <td className="nw">{after(t)}</td><td className="nw">{t.assetSale ? <small className="muted">Asset sale{t.assetSaleIncome ? " (income)" : ""}</small> : <><button className="ghost" onClick={() => edit(t)}>Edit</button><button className="ghost" onClick={() => remove(t, false)}>Delete</button><button className="ghost" onClick={() => remove(t, true)}>Revert</button></>}</td></tr>)}</tbody></table>
-        {shown.length > 200 && <p className="hint">Showing the latest 200 of {shown.length}. Use filters to narrow down.</p>}</div>}
+        {shown.length > limit && <p className="hint">Showing the latest {limit} of {shown.length}. <button className="ghost" onClick={() => setLimit(limit + 200)}>Show more</button> <button className="ghost" onClick={() => setLimit(shown.length)}>Show all</button></p>}</div>}
     <div className="sub"><h3><Tip t={G.valuation}>Balance check</Tip></h3>
       <p className="hint">Each account's balance is its last recorded value plus the transactions entered after it, up to today. If it differs from your bank, set the correct value under Assets or Liabilities.</p>
       <div className="wide"><table><thead><tr><th>Account</th><th>Recorded</th><th>Transactions since</th><th>Balance now</th><th></th></tr></thead><tbody>

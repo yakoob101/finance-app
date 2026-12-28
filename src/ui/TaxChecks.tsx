@@ -27,6 +27,8 @@ export function TaxChecks({ pid, data, rules, reload }: { pid: string; data: Dat
   const resident = tax.resident === "yes", setupIncome = settings ? settings.incomeAmount * FACTOR[settings.incomePeriod] : null;
   const needIncome = income === undefined ? ["your yearly taxable income"] : [], needAge = age === null ? ["your birth year and month"] : [];
   const est = income !== undefined && age ? incomeTax(rules, income, age.years) : null;
+  const jump = (id: string) => { const el = document.getElementById(id); el?.scrollIntoView?.({ block: "center" }); el?.focus(); };
+  const missing = [...(age === null ? [{ label: "your birth year and month", id: by ? "tax-birth-month" : "tax-birth-year" }] : []), ...(income === undefined ? [{ label: "your yearly taxable income", id: "tax-income" }] : [])];
 
   const tf = tfsaCheck(rules, { earlier: tax.tfsaEarlier, thisYearOutside: tax.tfsaThisYearOutside, inApp: paidInto(["tfsa"], items, txs), inAppThisYear: paidInto(["tfsa"], items, txs, range) });
   const contrib = paidInto(["ra", "pension"], items, txs, range), limit = income !== undefined ? retirementLimit(rules, income) : null, deduct = limit === null ? null : Math.min(contrib, limit);
@@ -38,10 +40,10 @@ export function TaxChecks({ pid, data, rules, reload }: { pid: string; data: Dat
     <h3>Your details</h3>
     <p className="hint">The checks below need a few personal details. Nothing is assumed. Anything left blank is asked for again where it is needed.</p>
     <div className="form">
-      <label><Tip t="The rules here are for people who are South African tax residents.">Are you a South African tax resident?</Tip><select value={tax.resident} onChange={e => save({ ...tax, resident: e.target.value as TaxDetails["resident"] })}><option value="">Choose…</option><option value="yes">Yes</option><option value="unsure">I am not sure</option><option value="no">No</option></select></label>
-      <label>Birth year<input inputMode="numeric" value={tax.birthYear ?? ""} placeholder={settings?.birthYear ? String(settings.birthYear) : "e.g. 1990"} onChange={e => { const n = Number(e.target.value); save({ ...tax, birthYear: e.target.value && Number.isInteger(n) && n > 1900 && n <= new Date().getFullYear() ? n : undefined }); }} /></label>
-      <label>Birth month<select value={tax.birthMonth ?? ""} onChange={e => save({ ...tax, birthMonth: e.target.value ? Number(e.target.value) : undefined })}><option value="">{settings?.birthMonth ? `${MONTHS[settings.birthMonth - 1]} (from your setup)` : "Choose…"}</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
-      <label><Tip t="Your income for the tax year after deductions, before this check's retirement deduction. Your payslip or tax certificate shows it.">Yearly taxable income (R)</Tip><input inputMode="decimal" aria-label="Yearly taxable income" value={txt.income} onChange={e => setMoney("income", e.target.value)} />
+      <label><Tip t="The rules here are for people who are South African tax residents.">Are you a South African tax resident?</Tip><select id="tax-resident" value={tax.resident} onChange={e => save({ ...tax, resident: e.target.value as TaxDetails["resident"] })}><option value="">Choose…</option><option value="yes">Yes</option><option value="unsure">I am not sure</option><option value="no">No</option></select></label>
+      <label>Birth year<input id="tax-birth-year" inputMode="numeric" value={tax.birthYear ?? ""} placeholder={settings?.birthYear ? String(settings.birthYear) : "e.g. 1990"} onChange={e => { const n = Number(e.target.value); save({ ...tax, birthYear: e.target.value && Number.isInteger(n) && n > 1900 && n <= new Date().getFullYear() ? n : undefined }); }} /></label>
+      <label>Birth month<select id="tax-birth-month" value={tax.birthMonth ?? ""} onChange={e => save({ ...tax, birthMonth: e.target.value ? Number(e.target.value) : undefined })}><option value="">{settings?.birthMonth ? `${MONTHS[settings.birthMonth - 1]} (from your setup)` : "Choose…"}</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
+      <label><Tip t="Your income for the tax year after deductions, before this check's retirement deduction. Your payslip or tax certificate shows it.">Yearly taxable income (R)</Tip><input id="tax-income" inputMode="decimal" aria-label="Yearly taxable income" value={txt.income} onChange={e => setMoney("income", e.target.value)} />
         {setupIncome !== null && setupIncome > 0 && <button type="button" className="ghost" onClick={() => setMoney("income", toPlain(setupIncome))}>Use my setup income ({formatRand(setupIncome)} a year before tax)</button>}</label>
       <label>Paid into TFSAs before this app's records (R)<input inputMode="decimal" aria-label="TFSA contributions before this app" value={txt.earlier} onChange={e => setMoney("earlier", e.target.value)} /><small className="fh">Everything you ever paid into TFSAs that is not recorded here. Used for the lifetime limit.</small></label>
       <label>Paid into TFSAs this tax year, not recorded here (R)<input inputMode="decimal" aria-label="TFSA contributions this year outside the app" value={txt.outside} onChange={e => setMoney("outside", e.target.value)} /></label>
@@ -49,6 +51,7 @@ export function TaxChecks({ pid, data, rules, reload }: { pid: string; data: Dat
       {err && <p className="err" role="alert">{err}</p>}</div>
     <p className="hint">Tax year {year - 1}/{year}: {range.start} to {range.end}.{age ? ` Your age on ${range.end} is ${age.years}${age.uncertain ? " (check this if your birthday is in this month)" : ""}.` : ""}</p>
 
+    {resident && missing.length > 0 && <div className="callout tax-missing" role="status"><b>Still needed for all the checks:</b> These checks do not guess.<ul className="plain-list">{missing.map(m => <li key={m.id}>{m.label} <button type="button" className="ghost" aria-label={`Enter ${m.label}`} onClick={() => jump(m.id)}>Enter it</button></li>)}</ul></div>}
     {!resident ? <p className="callout">Choose "Yes" above to see the checks. They are written for South African tax residents.</p> : <div className="checks">
       <article className="check"><h4>Tax-free savings (TFSA)</h4>
         {tf === null ? <Unconfirmed /> : <><p className="rv">You can still pay in {formatRand(tf.canPay)} this tax year.</p>

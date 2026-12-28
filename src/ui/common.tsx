@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { parseRand } from "../core/money";
-import { isLiquidItem, type Kind } from "../core/model";
+import { isLiquidItem, type Kind, type Photo } from "../core/model";
 import { TEMPLATES } from "../core/templates";
+import { loadPhotos } from "../data";
 export type Tab = "overview" | "asset" | "liability" | "transactions" | "budgets" | "projections" | "rules";
 export type BudgetSub = "view" | "categories" | "recurring";
 /** A short plain-language explanation at the top of a page. */
@@ -51,3 +52,14 @@ export function ItemForm({ kind, only, onAdd, taken = [] }: { kind: Kind; only?:
 
 /** The local calendar day of an ISO timestamp (when something was entered). */
 export const localDay = (iso: string): string => { const d = new Date(iso); return isNaN(d.getTime()) ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** Photos for the profile, loaded only on screens that show them; `version` reloads them whenever the data reloads. */
+export function usePhotos(pid: string | undefined, version: unknown): Photo[] {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  useEffect(() => {
+    if (!pid) { setPhotos([]); return; }
+    let live = true;
+    loadPhotos(pid).then(p => { if (live) setPhotos(p); }).catch(() => { if (live) setPhotos([]); });
+    return () => { live = false; };
+  }, [pid, version]);
+  return photos;
+}

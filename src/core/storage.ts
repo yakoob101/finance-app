@@ -1,4 +1,5 @@
 // Minimal promise wrapper over IndexedDB. One database per profile; all data stays on this device.
+import { announceChange } from "./sync";
 export const PROFILE_STORES = ["accounts","transactions","valuations","categories","budgets","recurring","rules","settings","photos"] as const;
 export type StoreName = typeof PROFILE_STORES[number];
 const META_DB = "fin-meta";
@@ -38,7 +39,7 @@ export class Store<T extends { id: string }> {
   private write(fn: (os: IDBObjectStore) => void) {
     const tx = this.db.transaction(this.name, "readwrite");
     try { fn(tx.objectStore(this.name)); } catch (e) { tx.abort(); return Promise.reject(e); }
-    return done(tx);
+    return done(tx).then(() => { announceChange(); });
   }
   put(v: T) { return this.write(os => os.put(v)); }
   putMany(vs: T[]) { return this.write(os => { for (const v of vs) os.put(v); }); }
@@ -47,6 +48,20 @@ export class Store<T extends { id: string }> {
   allBy(index: string, value: IDBValidKey) { return wrap(this.os("readonly").index(index).getAll(value)) as Promise<T[]>; }
   delete(id: string) { return this.write(os => os.delete(id)); }
   deleteMany(ids: string[]) { return this.write(os => { for (const id of ids) os.delete(id); }); }
+}
+/** Asks the browser not to evict this site's data automatically. Best effort: not all browsers grant it. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;
+    return (await navigator.storage.persisted?.()) || (await navigator.storage.persist());
+  } catch { return false; }
+}
+export async function isStoragePersisted(): Promise<boolean> {
+  try { return (await navigator.storage?.persisted?.()) ?? false; } catch { return false; }
+}
+/** How many bytes this site uses, and the browser's allowance if it reports one. */
+export async function storageUsage(): Promise<{ usage: number; quota: number } | null> {
+  try { const e = await navigator.storage?.estimate?.(); return e && typeof e.usage === "number" ? { usage: e.usage, quota: e.quota ?? 0 } : null; } catch { return null; }
 }
 export async function deleteProfileDb(id: string) {
   const name = profileDbName(id), c = conns.get(name);

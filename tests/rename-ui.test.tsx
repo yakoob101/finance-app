@@ -56,14 +56,19 @@ describe("renaming assets and liabilities", () => {
     await press(itemRow(box, "Bank"), "Rename"); await type(itemRow(box, "Bank").querySelector(".renameform input") as HTMLInputElement, "Other"); await press(itemRow(box, "Bank"), "Cancel");   // the row stays open after a rename
     expect(itemRow(box, "Bank").querySelector(".renameform")).toBeNull(); expect((await loadAll(p.id)).items[0].name).toBe("Bank"); root.unmount();
   });
-  it("deleting an item removes its linked transactions and says so first", async () => {
+  it("deleting an item removes its linked transactions and offers Undo", async () => {
     const p = await setup("Del1"); await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1000_00);
     const acc = (await loadAll(p.id)).items[0].id;
     await (await profileStore<Tx>(p.id, "transactions")).put({ id: "t", date: today(), type: "expense", accountId: acc, category: "", amount: 250_00, description: "Lunch", createdAt: "1" });
     const { box, root } = await mount(p.id); await nav(box, "Assets"); await open(box, "Bank");
-    const old = window.confirm; let msg = ""; window.confirm = (m?: string) => { msg = m ?? ""; return true; };
-    try { await press(itemRow(box, "Bank"), "Delete asset"); await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(0)); } finally { window.confirm = old; }
-    expect(msg).toContain("1 linked transaction"); expect((await loadAll(p.id)).txs).toHaveLength(0); root.unmount();
+    await press(itemRow(box, "Bank"), "Delete asset");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(0));
+    expect((await loadAll(p.id)).txs).toHaveLength(0);
+    const note = [...box.querySelectorAll("[role=status]")].find(n => n.textContent!.includes("Deleted \"Bank\""))!;
+    expect(note.textContent).toContain("1 linked transaction");
+    await press(note as HTMLElement, "Undo");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items).toHaveLength(1));
+    expect((await loadAll(p.id)).txs).toHaveLength(1); root.unmount();
   });
   it("will not add a second item with a name you already use", async () => {
     const p = await setup("Rn7"); await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1);

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { formatRand, parseRand } from "../core/money";
 import { ACCOUNT_KINDS, ACCOUNT_LABEL, BUILTIN_RULES, differsFromBuiltin, exportRules, isBuiltin, isStale, parseRules, validateRule, type AccountKind, type Bracket, type Rule } from "../core/rules";
-import { deleteSafe } from "./rulesUtil";
 import { profileStore } from "../core/profiles";
 import { resetRule, saveRule, uid } from "../data";
 import { Tip, today } from "./common";
@@ -59,9 +58,11 @@ function Editor({ rule, isNew, onSave, onCancel }: { rule: Rule; isNew: boolean;
 }
 
 export function RuleList({ pid, rules, reload }: { pid: string; rules: Rule[]; reload: () => void }) {
-  const [filter, setFilter] = useState<"all" | AccountKind>("all"), [edit, setEdit] = useState<string | null>(null), [adding, setAdding] = useState(false), [msg, setMsg] = useState(""), t = today();
+  const [filter, setFilter] = useState<"all" | AccountKind>("all"), [edit, setEdit] = useState<string | null>(null), [adding, setAdding] = useState(false), [msg, setMsg] = useState(""), [deleted, setDeleted] = useState<Rule | null>(null), t = today();
   const shown = rules.filter(r => filter === "all" || r.accounts.includes(filter));
-  const save = async (r: Rule) => { await saveRule(pid, r); setEdit(null); setAdding(false); reload(); };
+  const save = async (r: Rule) => { await saveRule(pid, r); setEdit(null); setAdding(false); setDeleted(null); reload(); };
+  const remove = async (r: Rule) => { await resetRule(pid, r.id); setDeleted(r); reload(); };
+  const undoRemove = async () => { if (!deleted) return; await saveRule(pid, deleted); setDeleted(null); reload(); };
   const download = () => { const url = URL.createObjectURL(new Blob([exportRules(rules, t)], { type: "application/json" })), a = document.createElement("a"); a.href = url; a.download = `my-money-rules-${t}.json`; a.click(); URL.revokeObjectURL(url); };
   const importFile = async (file?: File) => {
     if (!file) return; const { rules: incoming, error } = parseRules(await file.text()); if (error) return setMsg(error);
@@ -78,6 +79,7 @@ export function RuleList({ pid, rules, reload }: { pid: string; rules: Rule[]; r
     <div className="toolbar"><button className="ghost" onClick={() => { setAdding(true); setEdit(null); }}>Add your own rule</button><button className="ghost" onClick={download}>Export rules (JSON)</button>
       <label>Import rules<input type="file" accept=".json,application/json" onChange={e => { importFile(e.target.files?.[0]); e.target.value = ""; }} /></label></div>
     {msg && <p className="hint" role="status">{msg}</p>}
+    {deleted && <p className="paid undo-note" role="status">Deleted your rule "{deleted.title || "untitled"}". <button className="ghost" onClick={undoRemove}>Undo</button></p>}
     {adding && <Editor isNew rule={{ id: "user-" + uid(), accounts: [filter === "all" ? "savings" : filter], title: "", kind: "text", effective: "", source: "", sourceUrl: "", checked: t, method: "", status: "user" }} onSave={save} onCancel={() => setAdding(false)} />}
     {shown.map(r => { const builtin = isBuiltin(r.id), stale = isStale(r, t), v = ruleValue(r);
       return <details key={r.id} className={`rule s-${r.status}`} data-rule={r.id} open={edit === r.id || undefined}>
@@ -91,7 +93,7 @@ export function RuleList({ pid, rules, reload }: { pid: string; rules: Rule[]; r
         {edit === r.id ? <Editor isNew={false} rule={r} onSave={save} onCancel={() => setEdit(null)} /> :
           <div className="toolbar"><button className="ghost" onClick={() => { setEdit(r.id); setAdding(false); }}>{r.status === "unverified" ? "Enter or confirm" : "Edit"}</button>
             {builtin && r.status === "user" && <button className="ghost" onClick={async () => { await resetRule(pid, r.id); reload(); }}>Back to the checked value</button>}
-            {!builtin && <button className="danger" onClick={async () => { if (deleteSafe(r.title)) { await resetRule(pid, r.id); reload(); } }}>Delete</button>}</div>}
+            {!builtin && <button className="danger" onClick={() => remove(r)}>Delete</button>}</div>}
       </details>; })}
     {!shown.length && <p className="hint">No rules for this filter.</p>}
     <p className="hint">{BUILTIN_RULES.length} rules come with the app. Rules you edit or add stay on this device.</p>

@@ -3,12 +3,14 @@ import { canNest, descendants, kids, nameTaken, nextOrder, pathOf, swapOrder, te
 import type { Category } from "../core/model";
 import { CATEGORY_TEMPLATES } from "../core/templates";
 import { profileStore } from "../core/profiles";
-import { deleteCategory, nowISO, uid, type Data } from "../data";
+import { deleteCategory, restoreCategory, nowISO, uid, type Data, type DeletedCategories } from "../data";
 import { Intro } from "./common";
 
 export function Categories({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
-  const cats = data.cats, [name, setName] = useState(""), [kind, setKind] = useState<Side>("expense"), [parent, setParent] = useState(""), [err, setErr] = useState("");
+  const cats = data.cats, [name, setName] = useState(""), [kind, setKind] = useState<Side>("expense"), [parent, setParent] = useState(""), [err, setErr] = useState(""), [deleted, setDeleted] = useState<{ what: string; data: DeletedCategories } | null>(null);
   const store = () => profileStore<Category>(pid, "categories");
+  const remove = async (c: Category) => { const d = await deleteCategory(pid, [c.id, ...descendants(cats, c.id)]); setDeleted({ what: c.name, data: d }); reload(); };
+  const undoRemove = async () => { if (!deleted) return; await restoreCategory(pid, deleted.data); setDeleted(null); reload(); };
   const parentCat = cats.find(c => c.id === parent), k = parentCat ? parentCat.kind : kind;
   const add = async (n: string, parentId: string | null, kd: Side) => {
     if (!n.trim()) { setErr("Enter a name."); return false; }
@@ -25,12 +27,13 @@ export function Categories({ pid, data, reload }: { pid: string; data: Data; rel
         <button className="ghost" aria-label={`Move ${c.name} down`} onClick={async () => { const s = await store(); for (const u of swapOrder(cats, c.id, 1)) await s.put(u); reload(); }}>↓</button>
         <select aria-label={`Move ${c.name} under`} value="" onChange={async e => { const v = e.target.value; if (!v) return; const pid2 = v === "top" ? null : v; if (nameTaken(cats, pid2, c.name, c.kind, c.id)) return setErr(`"${c.name}" already exists there.`); await (await store()).put({ ...c, parentId: pid2, order: nextOrder(cats, pid2, pid2 === null ? c.kind : undefined) }); setErr(""); reload(); }}>
           <option value="">Move to…</option>{c.parentId !== null && <option value="top">Top level</option>}{targets.map(t => <option key={t.id} value={t.id}>{pathOf(cats, t.id)}</option>)}</select>
-        <button className="ghost" onClick={async () => { const ids = [c.id, ...descendants(cats, c.id)]; if (confirm(ids.length > 1 ? `Delete "${c.name}" and its ${ids.length - 1} subcategories? Past transactions keep their text.` : `Delete "${c.name}"? Past transactions keep their text.`)) { await deleteCategory(pid, ids); reload(); } }}>Delete</button></li>);
+        <button className="ghost" onClick={() => remove(c)}>Delete</button></li>);
       walk(c.id, depth + 1); } };
     walk(null, 0); return out;
   };
   return <div>
     <Intro small>Group your spending the way you think about it, for example Groceries with Eggs, Meat and Milk inside. A category's total includes everything inside it. Use a template below to start quickly.</Intro>
+    {deleted && <p className="paid undo-note" role="status">Deleted "{deleted.what}"{deleted.data.cats.length > 1 ? ` and its ${deleted.data.cats.length - 1} subcategories` : ""}. Past transactions keep their text. <button className="ghost" onClick={undoRemove}>Undo</button></p>}
     <div className="form"><label>Name<input value={name} onChange={e => setName(e.target.value)} onKeyDown={async e => { if (e.key === "Enter" && await add(name, parent || null, k)) setName(""); }} /></label>
       <label>Type<select value={k} disabled={!!parentCat} onChange={e => setKind(e.target.value as Side)}><option value="expense">expense</option><option value="income">income</option></select></label>
       <label>Inside (optional)<select value={parent} onChange={e => setParent(e.target.value)}><option value="">Top level</option>{cats.map(c => <option key={c.id} value={c.id}>{pathOf(cats, c.id)}</option>)}</select></label>

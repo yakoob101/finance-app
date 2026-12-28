@@ -9,20 +9,24 @@ import { fromFlow } from "./core/transactions";
 import { pathOf } from "./core/budget";
 import type { ISODate } from "./core/dates";
 import type { Tx } from "./core/transactions";
+import { announceChange } from "./core/sync";
 const all = async <T extends { id: string }>(p: string, s: StoreName) => (await profileStore<T>(p, s)).all();
-export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; photos?: Photo[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
+export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
+/** Main data for a profile. Photos are left out because they are big; screens that show them call loadPhotos. */
 export async function loadAll(pid: string) {
-  const [items, vals, st, planned, txs, cats, budgets, rules, photos] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules"), all<Photo>(pid, "photos")]);
+  const [items, vals, st, planned, txs, cats, budgets, rules] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules")]);
   /** Accounts and loans in the order you created them (then by name), not in the random order the database stores them. */
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
-  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, photos, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
+  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
 }
+export const loadPhotos = (pid: string) => all<Photo>(pid, "photos");
 export const uid = () => crypto.randomUUID();
 export const nowISO = () => new Date().toISOString();
 export async function addValuation(pid: string, itemId: string, date: string, value: number) {
   const store = await profileStore<Valuation>(pid, "valuations");
-  const update = (await store.all()).some(v => v.itemId === itemId);
-  await store.put({ id: uid(), itemId, date, value, update: update || undefined, createdAt: nowISO() });
+  const update = (await store.all()).some(v => v.itemId === itemId), id = uid();
+  await store.put({ id, itemId, date, value, update: update || undefined, createdAt: nowISO() });
+  return id;
 }
 export async function addItem(pid: string, i: Omit<Item, "id" | "createdAt">, date: string, value: number) {
   const item: Item = { ...i, id: uid(), createdAt: nowISO() };
@@ -56,25 +60,47 @@ export async function sellAsset(pid: string, itemId: string, accountId: string, 
   transaction.objectStore("transactions").put(tx);
   transaction.objectStore("valuations").put(valuation);
   await completed;
+  announceChange();
 }
-/** Deletes an item, its history and its linked transactions, and turns plans that used it as an account into plain planned amounts. */
-export async function deleteItem(pid: string, id: string) {
+export interface DeletedItem { item: Item; vals: Valuation[]; photos: Photo[]; txs: Tx[]; plans: Planned[] }
+/** Deletes an item, its history and its linked transactions, and turns plans that used it as an account into plain planned amounts. Returns what was removed so it can be undone. */
+export async function deleteItem(pid: string, id: string): Promise<DeletedItem | null> {
+  const ais = await profileStore<Item>(pid, "accounts"), item = await ais.get(id);
+  if (!item) return null;
   const vs = await profileStore<Valuation>(pid, "valuations"), ps = await profileStore<Photo>(pid, "photos"), ts = await profileStore<Tx>(pid, "transactions"), rs = await profileStore<Planned>(pid, "recurring");
-  await vs.deleteMany((await vs.all()).filter(v => v.itemId === id).map(v => v.id));
-  await ps.deleteMany((await ps.allBy("itemId", id)).map(p => p.id));
-  await ts.deleteMany((await ts.all()).filter(t => t.accountId === id || t.counterAccountId === id).map(t => t.id));
-  await rs.putMany((await rs.all()).filter(p => p.accountId === id).map(p => ({ ...p, accountId: undefined, startDate: undefined })));
-  await (await profileStore<Item>(pid, "accounts")).delete(id);
+  const vals = (await vs.all()).filter(v => v.itemId === id), photos = await ps.allBy("itemId", id), txs = (await ts.all()).filter(t => t.accountId === id || t.counterAccountId === id), plans = (await rs.all()).filter(p => p.accountId === id);
+  await vs.deleteMany(vals.map(v => v.id));
+  await ps.deleteMany(photos.map(p => p.id));
+  await ts.deleteMany(txs.map(t => t.id));
+  await rs.putMany(plans.map(p => ({ ...p, accountId: undefined, startDate: undefined })));
+  await ais.delete(id);
+  return { item, vals, photos, txs, plans };
+}
+/** Puts back an item removed with deleteItem, including its values, photos, linked transactions and plans. */
+export async function restoreItem(pid: string, d: DeletedItem) {
+  await (await profileStore<Item>(pid, "accounts")).put(d.item);
+  await (await profileStore<Valuation>(pid, "valuations")).putMany(d.vals);
+  await (await profileStore<Photo>(pid, "photos")).putMany(d.photos);
+  await (await profileStore<Tx>(pid, "transactions")).putMany(d.txs);
+  await (await profileStore<Planned>(pid, "recurring")).putMany(d.plans);
 }
 export async function renameItem(pid: string, item: Item, name: string) { await (await profileStore<Item>(pid, "accounts")).put({ ...item, name }); }
 export const deleteValuation = async (pid: string, id: string) => (await profileStore<Valuation>(pid, "valuations")).delete(id);
 
-/** Deletes a category and its subcategories, removes their budgets, and unlinks any plans that used them. Transactions keep their text. */
-export async function deleteCategory(pid: string, ids: string[]) {
+export interface DeletedCategories { cats: Category[]; budgets: Budget[]; plans: Planned[] }
+/** Deletes a category and its subcategories, removes their budgets, and unlinks any plans that used them. Transactions keep their text. Returns what changed so it can be undone. */
+export async function deleteCategory(pid: string, ids: string[]): Promise<DeletedCategories> {
   const cs = await profileStore<Category>(pid, "categories"), bs = await profileStore<Budget>(pid, "budgets"), ps = await profileStore<Planned>(pid, "recurring");
-  await cs.deleteMany(ids);
-  await bs.deleteMany((await bs.all()).filter(b => ids.includes(b.categoryId)).map(b => b.id));
-  await ps.putMany((await ps.all()).filter(p => p.categoryId && ids.includes(p.categoryId)).map(p => ({ ...p, categoryId: undefined })));
+  const cats = (await cs.all()).filter(c => ids.includes(c.id)), budgets = (await bs.all()).filter(b => ids.includes(b.categoryId)), plans = (await ps.all()).filter(p => p.categoryId && ids.includes(p.categoryId));
+  await cs.deleteMany(cats.map(c => c.id));
+  await bs.deleteMany(budgets.map(b => b.id));
+  await ps.putMany(plans.map(p => ({ ...p, categoryId: undefined })));
+  return { cats, budgets, plans };
+}
+export async function restoreCategory(pid: string, d: DeletedCategories) {
+  await (await profileStore<Category>(pid, "categories")).putMany(d.cats);
+  await (await profileStore<Budget>(pid, "budgets")).putMany(d.budgets);
+  await (await profileStore<Planned>(pid, "recurring")).putMany(d.plans);
 }
 
 /** Changes a few fields of the profile's settings (for example, that the tutorial has been seen). */
