@@ -1,11 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { createProfile, listProfiles, profileStore } from "../src/core/profiles";
-import { PROFILE_STORES } from "../src/core/storage";
-import { backupJson, createBackup, readBackup, restoreBackup, freeProfileName, BACKUP_FORMAT } from "../src/core/backup";
+import { PROFILE_STORES, openMeta, Store } from "../src/core/storage";
+import { backupJson, createBackup, readBackup, restoreBackup, freeProfileName, restoreSummary, listSnapshots, restoreSnapshot, saveSnapshot, backupNotice, markBackupExported, lastBackupAt, MAX_SNAPSHOTS, BACKUP_FORMAT } from "../src/core/backup";
 import { loadAll, loadPhotos, addItem, addValuation, deleteItem, restoreItem } from "../src/data";
 import type { Photo, Settings, TaxDetails, ProjectionSettings } from "../src/core/model";
 import type { MarketSettings } from "../src/core/market";
 import { BUILTIN_RULES, type Rule } from "../src/core/rules";
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("full backup and restore", () => {
   it("writes every store of every profile and restores them as new profiles", async () => {
@@ -28,24 +30,24 @@ describe("full backup and restore", () => {
     expect(readBackup(text).profiles[0].stores.photos).toHaveLength(1);
 
     const made = await restoreBackup(text);
-    expect(made.map(p => p.name)).toEqual(["Main (restored)", "Second (restored)"]);
+    expect(made.profiles.map(p => p.name)).toEqual(["Main (restored)", "Second (restored)"]);
     expect((await listProfiles()).map(p => p.name)).toEqual(["Main", "Second", "Main (restored)", "Second (restored)"]);
 
-    const restored = await loadAll(made[0].id), original = await loadAll(a.id);
+    const restored = await loadAll(made.profiles[0].id), original = await loadAll(a.id);
     expect(restored.items.map(i => i.name)).toEqual(["Bank"]);
     expect(restored.vals).toEqual(original.vals);
     expect(restored.settings).toEqual(original.settings);
     expect(restored.rules).toEqual(original.rules);
-    expect(await loadPhotos(made[0].id)).toHaveLength(1);
+    expect(await loadPhotos(made.profiles[0].id)).toHaveLength(1);
   });
 
   it("never overwrites existing profiles and avoids duplicate names", async () => {
     await createProfile("Home");
     const made = await restoreBackup(await backupJson());
-    expect(made.map(p => p.name)).toContain("Home (restored)");
+    expect(made.profiles.map(p => p.name)).toContain("Home (restored)");
     const again = await restoreBackup(await backupJson());
-    expect(again.map(p => p.name)).toContain("Home (restored 2)");
-    expect(new Set(again.map(p => p.name.toLowerCase())).size).toBe(again.length);
+    expect(again.profiles.map(p => p.name)).toContain("Home (restored 2)");
+    expect(new Set(again.profiles.map(p => p.name.toLowerCase())).size).toBe(again.profiles.length);
 
     const taken = new Set(["home"]);
     expect(freeProfileName("Home", taken)).toBe("Home (restored)");
@@ -60,7 +62,7 @@ describe("full backup and restore", () => {
     }
   });
 
-  it("refuses files that are not complete backups before writing anything", async () => {
+  it("skips damaged rows and reports them, but refuses files it cannot read at all", async () => {
     const before = (await listProfiles()).length;
     expect(() => readBackup("not json")).toThrow(/not valid JSON/);
     expect(() => readBackup(JSON.stringify({ format: "something-else" }))).toThrow(/not a My Money backup/);
@@ -71,23 +73,30 @@ describe("full backup and restore", () => {
     damaged.profiles[0].stores.photos = "oops";
     expect(() => readBackup(JSON.stringify(damaged))).toThrow(/damaged photos data/);
     damaged.profiles[0].stores.photos = [{ name: "no id" }];
-    expect(() => readBackup(JSON.stringify(damaged))).toThrow(/damaged photos data/);
+    expect(readBackup(JSON.stringify(damaged)).profiles[0].stores.photos).toEqual([]);
     const badAccount = JSON.parse(JSON.stringify(one)); badAccount.profiles[0].stores.accounts = [{ id: "a" }];
-    expect(() => readBackup(JSON.stringify(badAccount))).toThrow(/damaged accounts data/);
-    const loop = JSON.parse(JSON.stringify(one)); loop.profiles[0].stores.categories = [{ id: "a", name: "A", parentId: "a", kind: "expense", order: 0, createdAt: "" }];
-    expect(() => readBackup(JSON.stringify(loop))).toThrow(/damaged categories data/);
+    expect(readBackup(JSON.stringify(badAccount)).profiles[0].stores.accounts).toEqual([]);
+    const loop = JSON.parse(JSON.stringify(one)); loop.profiles[0].stores.categories = [{ id: "a", name: "A", parentId: "a", kind: "expense", order: 0, createdAt: "" }, { id: "c", name: "C", parentId: "a", kind: "expense", order: 0, createdAt: "" }];
+    expect(readBackup(JSON.stringify(loop)).profiles[0].stores.categories).toEqual([]);   // the loop and its child both go
     const orphan = JSON.parse(JSON.stringify(one)); orphan.profiles[0].stores.categories = [{ id: "a", name: "A", parentId: "missing", kind: "expense", order: 0, createdAt: "" }];
-    expect(() => readBackup(JSON.stringify(orphan))).toThrow(/damaged categories data/);
-    const goodCats = JSON.parse(JSON.stringify(one)); goodCats.profiles[0].stores.categories = [{ id: "p", name: "P", parentId: null, kind: "expense", order: 0, createdAt: "" }, { id: "c", name: "C", parentId: "p", kind: "expense", order: 0, createdAt: "" }];
-    expect(() => readBackup(JSON.stringify(goodCats))).not.toThrow();
+    expect(readBackup(JSON.stringify(orphan)).profiles[0].stores.categories).toEqual([]);
+    const goodCats = JSON.parse(JSON.stringify(one)); goodCats.profiles[0].stores.categories = [{ id: "p", name: "P", parentId: null, kind: "expense", order: 0, createdAt: "" }, { id: "c", name: "C", parentId: "p", kind: "expense", order: 0, createdAt: "" }, { id: "bad", name: "Bad", parentId: "nope", kind: "expense", order: 0, createdAt: "" }];
+    expect(readBackup(JSON.stringify(goodCats)).profiles[0].stores.categories.map(c => c.id)).toEqual(["p", "c"]);
     const badSettings = JSON.parse(JSON.stringify(one)); badSettings.profiles[0].stores.settings = [{ id: "settings", name: "X" }, { id: "projection", years: "20" }];
-    expect(() => readBackup(JSON.stringify(badSettings))).toThrow(/damaged settings data/);
+    expect(readBackup(JSON.stringify(badSettings)).profiles[0].stores.settings).toEqual([]);
     const badMarket = JSON.parse(JSON.stringify(one)); badMarket.profiles[0].stores.settings = [{ id: "market", rates: { repo: { value: 99 } }, fx: {} }];
-    expect(() => readBackup(JSON.stringify(badMarket))).toThrow(/damaged settings data/);
+    expect(readBackup(JSON.stringify(badMarket)).profiles[0].stores.settings).toEqual([]);
     const badRule = JSON.parse(JSON.stringify(one)); badRule.profiles[0].stores.rules = [{ id: "r", accounts: ["tax"], title: "X", kind: "money" }];
-    expect(() => readBackup(JSON.stringify(badRule))).toThrow(/damaged rules data/);
+    expect(readBackup(JSON.stringify(badRule)).profiles[0].stores.rules).toEqual([]);
+
+    const made = await restoreBackup(JSON.stringify(goodCats));
+    expect(made.skipped).toEqual([{ store: "categories", count: 1 }]);
+    expect(restoreSummary(made)).toContain("Skipped damaged entries: categories (1).");
+    expect(restoreSummary({ profiles: [{ id: "x", name: "A" }], skipped: [] })).toBe("Restored 1 profile: A.");
+    const countAfter = (await listProfiles()).length;
     await expect(restoreBackup("{}")).rejects.toThrow();
-    expect((await listProfiles()).length).toBe(before);
+    expect((await listProfiles()).length).toBe(countAfter);
+    expect(before).toBeGreaterThan(0);
   });
 
   it("can undo deleting an item with all its history", async () => {
@@ -106,5 +115,48 @@ describe("full backup and restore", () => {
     expect((await loadAll(p.id)).vals).toHaveLength(2);
     expect(await loadPhotos(p.id)).toHaveLength(1);
     expect((await loadAll(p.id)).vals).toEqual(before.vals);
+  });
+});
+
+describe("automatic snapshots and backup reminders", () => {
+  it("keeps a snapshot before restoring, keeps only the last few, and can restore one", async () => {
+    await (await new Store<{ id: string }>(await openMeta(), "snapshots")).deleteMany((await listSnapshots()).map(s => s.id));
+    const p = await createProfile("SnapBase");
+    await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, "2026-01-02", 100_00);
+    const text = await backupJson();
+    await restoreBackup(text);
+    let snaps = await listSnapshots();
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0].reason).toBe("Before restoring a backup");
+    for (const reason of ["Test 1", "Test 2", "Test 3"]) {
+      await new Promise(r => setTimeout(r, 2));
+      await saveSnapshot(reason);
+    }
+    snaps = await listSnapshots();
+    expect(snaps).toHaveLength(MAX_SNAPSHOTS);
+    expect(snaps.map(s => s.reason)).toEqual(["Test 3", "Test 2", "Test 1"]);
+    const test1 = snaps.find(s => s.reason === "Test 1")!;
+    const made = await restoreSnapshot(test1.id);
+    expect(made.profiles.length).toBeGreaterThan(0);
+    expect(made.profiles[0].name).toMatch(/\(restored/);
+    const restored = await loadAll(made.profiles.find(x => x.name.startsWith("SnapBase"))?.id ?? made.profiles[0].id);
+    expect(restored.items.map(i => i.name)).toContain("Bank");
+    await expect(restoreSnapshot("missing")).rejects.toThrow(/no longer available/);
+    expect(await listSnapshots()).toHaveLength(MAX_SNAPSHOTS);
+  });
+
+  it("reminds you when the last backup was made, and nudges when it is old or missing", () => {
+    const now = new Date("2026-12-29T12:00:00");
+    expect(backupNotice(now, null)).toEqual({ text: "No backup has been exported on this device yet.", nudge: true });
+    expect(backupNotice(now, "not a date")).toEqual({ text: "No backup has been exported on this device yet.", nudge: true });
+    expect(backupNotice(now, "2026-12-29T06:00:00")).toEqual({ text: "Last backup was today.", nudge: false });
+    expect(backupNotice(now, "2026-12-28T23:00:00")).toEqual({ text: "Last backup was yesterday.", nudge: false });
+    expect(backupNotice(now, "2026-12-20T10:00:00")).toEqual({ text: "Last backup was 9 days ago.", nudge: true });
+
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => { saved.set(k, String(v)); } });
+    expect(lastBackupAt()).toBeNull();
+    markBackupExported("2026-12-01T08:00:00.000Z");
+    expect(lastBackupAt()).toBe("2026-12-01T08:00:00.000Z");
   });
 });

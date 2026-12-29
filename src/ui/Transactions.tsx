@@ -3,6 +3,7 @@ import { formatRand } from "../core/money";
 import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, balanceAfterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
 import { pathOf, resolveCategory } from "../core/budget";
 import { parseCsv, toCsv, exportRows, buildImport, guessMap, type ColMap } from "../core/csv";
+import { saveSnapshot } from "../core/backup";
 import { addDays, addMonths } from "../core/dates";
 import { profileStore } from "../core/profiles";
 import { isLiquidItem, type Valuation } from "../core/model";
@@ -119,6 +120,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats) : null;
   const doImport = async () => {
     if (!plan) return;
+    try { await saveSnapshot("Before CSV import"); } catch { /* the snapshot is a safety net; do not block the import */ }
     await (await store()).putMany(plan.ok.map(d => ({ ...d, id: uid(), createdAt: nowISO() })));
     setMsg(`Imported ${plan.ok.length}. Skipped ${plan.duplicates} duplicates and ${plan.errors.length} rows with problems.`); setImp(null); load();
   };

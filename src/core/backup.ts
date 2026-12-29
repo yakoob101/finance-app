@@ -1,5 +1,5 @@
 import { createProfile, deleteProfile, listProfiles, profileStore, setActiveProfile } from "./profiles";
-import { PROFILE_STORES, type StoreName } from "./storage";
+import { openMeta, PROFILE_STORES, Store, type StoreName } from "./storage";
 import { validateRule } from "./rules";
 import { validateQuote } from "./market";
 import { TX_TYPES } from "./transactions";
@@ -10,6 +10,11 @@ export const BACKUP_VERSION = 1;
 type Row = { id: string } & Record<string, unknown>;
 export interface ProfileBackup { name: string; stores: Record<StoreName, Row[]> }
 export interface BackupFile { format: typeof BACKUP_FORMAT; version: number; exportedAt: string; profiles: ProfileBackup[] }
+export interface SkippedRows { store: StoreName; count: number }
+export interface RestoreResult { profiles: { id: string; name: string }[]; skipped: SkippedRows[] }
+export interface SnapshotInfo { id: string; createdAt: string; reason: string }
+interface SnapshotRow extends SnapshotInfo { data: BackupFile }
+export const MAX_SNAPSHOTS = 3;
 
 /** Everything in every profile, including photos and settings, as one JSON file. */
 export async function createBackup(): Promise<BackupFile> {
@@ -22,6 +27,46 @@ export async function createBackup(): Promise<BackupFile> {
   return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), profiles };
 }
 export async function backupJson(): Promise<string> { return JSON.stringify(await createBackup(), null, 2); }
+
+// ---------- automatic local snapshots ----------
+const snapshotStore = async () => new Store<SnapshotRow>(await openMeta(), "snapshots");
+/** Keeps a copy of the current data before a restore or import, keeping only the last few. Skipped while there is nothing to protect. */
+export async function saveSnapshot(reason: string): Promise<void> {
+  const data = await createBackup();
+  if (!data.profiles.length) return;
+  const s = await snapshotStore();
+  await s.put({ id: crypto.randomUUID(), createdAt: new Date().toISOString(), reason, data });
+  const all = (await s.all()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  if (all.length > MAX_SNAPSHOTS) await s.deleteMany(all.slice(MAX_SNAPSHOTS).map(x => x.id));
+}
+export async function listSnapshots(): Promise<SnapshotInfo[]> {
+  return (await (await snapshotStore()).all()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(({ id, createdAt, reason }) => ({ id, createdAt, reason }));
+}
+/** Restores a saved snapshot as new profile(s), like restoring a backup file. */
+export async function restoreSnapshot(id: string): Promise<RestoreResult> {
+  const row = await (await snapshotStore()).get(id);
+  if (!row) throw new Error("That automatic snapshot is no longer available.");
+  return restoreBackup(JSON.stringify(row.data));
+}
+
+// ---------- last exported backup reminder ----------
+const LAST_BACKUP_KEY = "my-money-last-backup";
+export function markBackupExported(at = new Date().toISOString()) {
+  try { localStorage.setItem(LAST_BACKUP_KEY, at); } catch { /* storage blocked: the reminder just stays as it was */ }
+}
+export function lastBackupAt(): string | null {
+  try { return localStorage.getItem(LAST_BACKUP_KEY); } catch { return null; }
+}
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+/** Plain-language reminder of when a backup file was last exported, with a nudge when it is missing or old. */
+export function backupNotice(now = new Date(), last = lastBackupAt()): { text: string; nudge: boolean } {
+  if (!last) return { text: "No backup has been exported on this device yet.", nudge: true };
+  const then = new Date(last);
+  if (isNaN(then.getTime())) return { text: "No backup has been exported on this device yet.", nudge: true };
+  const days = Math.max(0, Math.round((startOfDay(now) - startOfDay(then)) / 86400000));
+  const when = days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  return { text: `Last backup was ${when}.`, nudge: days >= 7 };
+}
 
 const isRow = (x: unknown): x is Row => typeof x === "object" && x !== null && typeof (x as { id?: unknown }).id === "string";
 const isStr = (v: unknown) => typeof v === "string";
@@ -45,7 +90,7 @@ function validSettings(r: Row): boolean {
   if (r.id === "market") return isObj(r.rates) && Object.values(r.rates).every(q => validateQuote(q, "rate") === null) && isObj(r.fx) && Object.values(r.fx).every(q => validateQuote(q, "fx") === null);
   return false;
 }
-/** Required shape of every store, so a damaged backup is refused before it can break a profile. */
+/** Required shape of every store, so a damaged row is skipped before it can break a profile. */
 const validRow: Record<StoreName, (r: Row) => boolean> = {
   accounts: r => isOneOf(r.kind, ["asset", "liability"]) && isStr(r.name) && isStr(r.type) && isStr(r.createdAt) && isOptBool(r.isAccount) && isOptBool(r.liquid) && isOptStr(r.soldAt),
   transactions: r => isStr(r.date) && isOneOf(r.type, TX_TYPES) && isStr(r.accountId) && isStr(r.category) && isNum(r.amount) && isStr(r.description) && isStr(r.createdAt) && isOptStr(r.counterAccountId) && isOptStr(r.categoryId) && isOptStr(r.notes),
@@ -57,40 +102,62 @@ const validRow: Record<StoreName, (r: Row) => boolean> = {
   settings: validSettings,
   photos: r => isStr(r.itemId) && isStr(r.name) && isStr(r.dataUrl) && isStr(r.createdAt),
 };
-/** Categories must point at a parent that exists and must not form a loop. */
-function validCategoryTree(rows: Row[]): boolean {
-  const byId = new Map(rows.map(r => [r.id, r]));
-  for (const start of rows) {
-    let cur = start, steps = 0;
-    while (cur.parentId !== null) {
-      const parent = byId.get(cur.parentId as string);
-      if (!parent || ++steps > rows.length) return false;
-      cur = parent;
-    }
+/** Drops categories whose parent is missing and any loop, repeating so their children go too. */
+function validCategoryRows(rows: Row[]): Row[] {
+  let keep = rows;
+  for (;;) {
+    const byId = new Map(keep.map(r => [r.id, r]));
+    const next = keep.filter(start => {
+      const seen = new Set<string>();
+      let cur: Row | undefined = start;
+      while (cur) {
+        if (seen.has(cur.id)) return false;
+        seen.add(cur.id);
+        if (cur.parentId === null) return true;
+        cur = byId.get(cur.parentId as string);
+      }
+      return false;
+    });
+    if (next.length === keep.length) return keep;
+    keep = next;
   }
-  return true;
 }
 
-/** Checks a backup file before anything is written. Throws a message fit to show the user. */
-export function readBackup(text: string): BackupFile {
+function parseBackup(text: string): { backup: BackupFile; skipped: SkippedRows[] } {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { throw new Error("That file is not valid JSON."); }
   const b = raw as Partial<BackupFile> | null;
   if (!b || b.format !== BACKUP_FORMAT) throw new Error("That is not a My Money backup file.");
   if (b.version !== BACKUP_VERSION) throw new Error("That backup was made by a different version of the app.");
   if (!Array.isArray(b.profiles) || !b.profiles.length) throw new Error("That backup has no profiles in it.");
+  const skipped: SkippedRows[] = [];
   const profiles: ProfileBackup[] = b.profiles.map(p => {
     if (!p || typeof p.name !== "string" || !p.name.trim() || !p.stores || typeof p.stores !== "object") throw new Error("That backup is missing profile data.");
     const stores = {} as Record<StoreName, Row[]>;
     for (const s of PROFILE_STORES) {
-      const rows = (p.stores as unknown as Record<string, unknown>)[s];
-      if (!Array.isArray(rows) || !rows.every(isRow) || !rows.every(validRow[s])) throw new Error(`That backup has damaged ${s} data.`);
-      if (s === "categories" && !validCategoryTree(rows)) throw new Error(`That backup has damaged ${s} data.`);
+      const rawRows = (p.stores as unknown as Record<string, unknown>)[s];
+      if (!Array.isArray(rawRows)) throw new Error(`That backup has damaged ${s} data.`);
+      let rows = rawRows.filter(isRow).filter(validRow[s]);
+      if (s === "categories") rows = validCategoryRows(rows);
+      if (rows.length < rawRows.length) skipped.push({ store: s, count: rawRows.length - rows.length });
       stores[s] = rows;
     }
     return { name: p.name.trim().slice(0, 80), stores };
   });
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: typeof b.exportedAt === "string" ? b.exportedAt : "", profiles };
+  return { backup: { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: typeof b.exportedAt === "string" ? b.exportedAt : "", profiles }, skipped };
+}
+
+/** Checks a backup file before anything is written and drops damaged records. Throws a message fit to show the user. */
+export function readBackup(text: string): BackupFile {
+  return parseBackup(text).backup;
+}
+
+/** A short message for after a restore, including anything damaged that had to be skipped. */
+export function restoreSummary(r: RestoreResult): string {
+  const n = r.profiles.length;
+  const base = `Restored ${n} profile${n === 1 ? "" : "s"}: ${r.profiles.map(x => x.name).join(", ")}.`;
+  if (!r.skipped.length) return base;
+  return `${base} Skipped damaged entries: ${r.skipped.map(x => `${x.store} (${x.count})`).join(", ")}.`;
 }
 
 /** A name not already in use, so restoring never overwrites an existing profile. */
@@ -107,8 +174,9 @@ export function freeProfileName(wanted: string, taken: Set<string>): string {
 }
 
 /** Restores every profile as a new profile. Existing data is left alone; `activate` opens the first restored profile (onboarding does, an already-open app does not). */
-export async function restoreBackup(text: string, activate = false): Promise<{ id: string; name: string }[]> {
-  const backup = readBackup(text);
+export async function restoreBackup(text: string, activate = false): Promise<RestoreResult> {
+  const { backup, skipped } = parseBackup(text);
+  try { await saveSnapshot("Before restoring a backup"); } catch { /* the restore itself must still go ahead */ }
   const taken = new Set((await listProfiles()).map(p => p.name.toLowerCase())), made: { id: string; name: string }[] = [];
   try {
     for (const p of backup.profiles) {
@@ -120,5 +188,5 @@ export async function restoreBackup(text: string, activate = false): Promise<{ i
     }
   } catch (e) { for (const p of made) { try { await deleteProfile(p.id); } catch { /* keep the original error */ } } throw e; }
   if (activate) await setActiveProfile(made[0].id);
-  return made;
+  return { profiles: made, skipped };
 }

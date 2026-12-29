@@ -99,5 +99,9 @@ describe("recurring plans stay separate from spending", () => {
   it("lists what is due, oldest first, and moves on when recorded or skipped", () => {
     expect(dueNow(p, "2026-03-15")).toEqual(["2026-01-31", "2026-02-28"]); expect(dueNow({ ...p, done: 1 }, "2026-03-15")).toEqual(["2026-02-28"]); expect(dueNow({ ...p, done: 2 }, "2026-03-15")).toEqual([]);
   });
+  it("lists every due occurrence, even after a long gap", () => {
+    const w = dueNow({ ...p, frequency: "weekly", startDate: "2025-01-01" }, "2026-01-01");
+    expect(w.length).toBe(53); expect(w[0]).toBe("2025-01-01"); expect(w[w.length - 1]).toBe("2025-12-31");
+  });
   it("needs a start date and an account to remind you", () => { expect(dueNow({ ...p, startDate: undefined }, "2026-12-01")).toEqual([]); expect(dueNow({ ...p, accountId: undefined }, "2026-12-01")).toEqual([]); });
 });

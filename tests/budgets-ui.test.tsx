@@ -69,6 +69,9 @@ describe("budget vs actual", () => {
     await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(0));
     await press(box, "Remove budget");
     await vi.waitFor(async () => expect((await loadAll(p.id)).budgets).toHaveLength(0));
+    const budgetNote = [...box.querySelectorAll('[role="status"]')].find(n => n.textContent!.includes("Removed the budget"))!;
+    await act(async () => { (budgetNote.querySelector("button") as HTMLButtonElement).click(); });
+    await vi.waitFor(async () => expect((await loadAll(p.id)).budgets).toHaveLength(1));
     root.unmount();
   });
 });
@@ -170,5 +173,34 @@ describe("recurring plans", () => {
   it("cannot pay a plan that has no account yet", async () => {
     const p = await setup("Rec5", [{ startDate: undefined, accountId: undefined }]); const { box, root } = await mount(p.id);
     await press(box, /^Add income\/expense/); expect(btn(box, "Pay now").disabled).toBe(true); expect((await loadAll(p.id)).txs).toHaveLength(0); root.unmount();
+  });
+  it("shows the monthly total of repeating plans, not once-off ones", async () => {
+    const p = await setup("Rec7", [{ amount: 5000_00, frequency: "monthly" }]);
+    const acc = (await loadAll(p.id)).items[0].id;
+    await (await profileStore<Planned>(p.id, "recurring")).putMany([
+      { id: "i", kind: "income", name: "Allowance", amount: 100_00, frequency: "weekly", accountId: acc },
+      { id: "o", kind: "expense", name: "Car repair", amount: 9999_00, frequency: "once-off", startDate: addDays(today(), 10), accountId: acc },
+    ]);
+    const { box, root } = await mount(p.id);
+    await press(box, /^Add income\/expense/);
+    const summary = strip(box.querySelector("[data-monthly-plans]")!.textContent);
+    expect(summary).toContain("5000,00"); expect(summary).toContain("433,33"); expect(summary).not.toContain("9999,00");
+    root.unmount();
+  });
+  it("pays every plan due at once, and can undo them all", async () => {
+    const p = await setup("Rec8", [{ amount: 5000_00, frequency: "monthly", startDate: addDays(today(), -1) }]);
+    const acc = (await loadAll(p.id)).items[0].id;
+    await (await profileStore<Planned>(p.id, "recurring")).put({ id: "q", kind: "expense", name: "Water", amount: 100_00, frequency: "weekly", accountId: acc, startDate: addDays(today(), -10) });
+    const { box, root } = await mount(p.id);
+    await press(box, /^Add income\/expense/);
+    await press(box, "Pay all due");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(2));
+    const d = await loadAll(p.id);
+    expect(d.planned.map(x => x.done)).toEqual([1, 1]);
+    expect(strip(box.querySelector('[role="status"]')!.textContent)).toContain(strip("Recorded 2 payments totalling R5 100,00."));
+    await press(box, "Undo");
+    await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(0));
+    expect((await loadAll(p.id)).planned.map(x => x.done ?? 0)).toEqual([0, 0]);
+    root.unmount();
   });
 });

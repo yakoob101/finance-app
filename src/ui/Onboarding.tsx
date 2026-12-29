@@ -4,7 +4,7 @@ import type { Freq, Planned } from "../core/model";
 import { createProfile, deleteProfile, setActiveProfile, profileStore } from "../core/profiles";
 import type { Settings } from "../core/model";
 import { addItem, uid } from "../data";
-import { restoreBackup } from "../core/backup";
+import { restoreBackup, restoreSummary } from "../core/backup";
 import { ItemForm, G, Tip, MONTHS, today, tryRand, type NewItem } from "./common";
 import { ImportStart } from "./ImportStart";
 import type { Kind } from "../core/model";
@@ -22,7 +22,7 @@ function ItemList({ list, setList, kind }: { list: Draft; setList: (d: Draft) =>
 }
 
 export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCancel?: () => void; onDone: () => void }) {
-  const [step, setStep] = useState(0), [err, setErr] = useState(""), [mode, setMode] = useState<"" | "import">(""), [restoring, setRestoring] = useState(false);
+  const [step, setStep] = useState(0), [err, setErr] = useState(""), [mode, setMode] = useState<"" | "import">(""), [restoring, setRestoring] = useState(false), [restored, setRestored] = useState<string | null>(null);
   const [name, setName] = useState(""), [bm, setBm] = useState(""), [by, setBy] = useState("");
   const busy = useRef(false);
   const [inc, setInc] = useState(""), [per, setPer] = useState<Freq>("monthly");
@@ -64,8 +64,13 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
   const restore = async (f?: File) => {
     if (!f) return;
     if (f.size > 100 * 1024 * 1024) return setErr("That backup file is over 100 MB, which is too big.");
-    setErr(""); setRestoring(true);
-    try { await restoreBackup(await f.text(), true); onDone(); }
+    setErr(""); setRestored(null); setRestoring(true);
+    try {
+      const made = await restoreBackup(await f.text(), true);
+      // Show what was skipped before leaving the welcome screen, so damaged entries are never dropped silently.
+      if (made.skipped.length) { setRestoring(false); setRestored(restoreSummary(made)); }
+      else onDone();
+    }
     catch (e) { setRestoring(false); setErr((e as Error).message || "Could not restore that backup."); }
   };
 
@@ -75,6 +80,7 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     <ul className="ticks"><li>See what you own and what you owe, and your net worth.</li><li>Record money coming in and going out.</li><li>Plan with budgets and repeating payments.</li></ul>
     <p className="intro">Setup takes five short steps. You can skip any of them and add things later.</p>
     <p className="intro"><b>Used My Money before?</b> Restore a backup file under Profile options → Export backup (JSON) to get everything back. A transactions CSV file brings back only your transactions, accounts and categories.</p>
+    {restored && <><p className="hint" role="status">{restored}</p><button onClick={onDone}>Continue</button></>}
     {restoring && <p className="hint" role="status">Restoring your backup…</p>}{err && <p className="err" role="alert">{err}</p>}
     <div className="nav">{onCancel && <button className="ghost" onClick={onCancel}>Cancel</button>}<label className="filebtn">Restore a backup<input type="file" accept=".json,application/json" aria-label="Restore a backup" disabled={restoring} onChange={e => { restore(e.target.files?.[0]); e.target.value = ""; }} /></label><button className="ghost" onClick={() => setMode("import")}>Import a CSV file</button><button onClick={() => go(1)} disabled={restoring}>{first ? "Get started" : "Set up profile"}</button></div></main>;
   if (step === 1) return <Frame key="step1" step={1} title="About you" intro="We use your birth year and month because some tax rules depend on age. Your income helps with budgeting. All of it stays on this device." back={() => go(0)} next={about}>

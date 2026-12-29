@@ -64,7 +64,11 @@ describe("creating a profile from a file", () => {
     const vals: Valuation[] = items.map(i => ({ id: i.id, itemId: i.id, date: "2026-05-09", value: openings[i.name], createdAt: "0" }));
     const want = netWorthTx(items, vals, original, "2026-11-01"), got = netWorthTx(d.items, d.vals, d.txs, "2026-11-01"); expect(got).toEqual(want);
   });
-  it("opens the new profile and leaves it ready to use", async () => { const r = await runStart(file, read.map, plan("Second"), "2026-11-01"); const { getActiveProfileId } = await import("../src/core/profiles"); expect(await getActiveProfileId()).toBe(r.profileId); });
+  it("opens the new profile and leaves it ready to use", async () => {
+    const r = await runStart(file, read.map, plan("Second"), "2026-11-01"); const { getActiveProfileId } = await import("../src/core/profiles"); expect(await getActiveProfileId()).toBe(r.profileId);
+    const { listSnapshots } = await import("../src/core/backup");
+    expect((await listSnapshots()).some(s => s.reason === "Before CSV import")).toBe(true);
+  });
   it("refuses a profile name that already exists, and creates nothing", async () => {
     await expect(runStart(file, read.map, plan("restored"), "2026-11-01")).rejects.toThrow(/already exists/); expect((await listProfiles()).filter(p => p.name.toLowerCase() === "restored")).toHaveLength(1);
   });

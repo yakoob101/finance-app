@@ -1,4 +1,5 @@
 import { openMeta, openProfile, Store, deleteProfileDb, type StoreName } from "./storage";
+import { announceChange } from "./sync";
 
 export interface Profile { id: string; name: string; createdAt: string }
 interface AppState { id: "active"; profileId: string | null }
@@ -32,14 +33,37 @@ export async function setActiveProfile(id: string) {
   if (!(await (await profiles()).get(id))) throw new Error("Profile not found");
   await (await app()).put({ id: "active", profileId: id });
 }
+/** Writes the profile list and the active pointer in one transaction, so they change together or not at all. */
+async function metaWrite(fn: (profiles: IDBObjectStore, app: IDBObjectStore) => void) {
+  const db = await openMeta();
+  await new Promise<void>((res, rej) => {
+    const tx = db.transaction(["profiles", "app"], "readwrite");
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error ?? new Error("Database write failed"));
+    tx.onabort = () => rej(tx.error ?? new Error("Database write aborted"));
+    try { fn(tx.objectStore("profiles"), tx.objectStore("app")); } catch (e) { try { tx.abort(); } catch { /* already stopping */ } rej(e); }
+  });
+  announceChange();
+}
 /** Deletes the profile and ALL its data. Switches active profile to another one if available. */
 export async function deleteProfile(id: string) {
-  await deleteProfileDb(id);
-  if ((await getActiveProfileId()) === id) {
-    const next = (await listProfiles()).find(p => p.id !== id);
-    await (await app()).put({ id: "active", profileId: next?.id ?? null });
+  const profile = await (await profiles()).get(id);
+  if (!profile) { await deleteProfileDb(id); return; }
+  const prevActive = await (await app()).get("active"), wasActive = prevActive?.profileId === id;
+  const next = wasActive ? (await listProfiles()).find(p => p.id !== id) : undefined;
+  // Remove it from the list first, in one transaction with the active pointer, then erase its database.
+  await metaWrite((ps, as) => { ps.delete(id); if (wasActive) as.put({ id: "active", profileId: next?.id ?? null }); });
+  try { await deleteProfileDb(id); }
+  catch (e) {
+    // Could not erase the database (for example another tab still has it open): put the profile back so nothing is half-deleted.
+    try {
+      await metaWrite((ps, as) => {
+        ps.put(profile);
+        if (wasActive) { if (prevActive) as.put(prevActive); else as.delete("active"); }
+      });
+    } catch { /* keep the original delete error */ }
+    throw e;
   }
-  await (await profiles()).delete(id);
 }
 /** Typed access to one store inside one profile's isolated database. */
 export async function profileStore<T extends { id: string }>(profileId: string, store: StoreName) {

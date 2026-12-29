@@ -3,6 +3,7 @@ import { announceChange } from "./sync";
 export const PROFILE_STORES = ["accounts","transactions","valuations","categories","budgets","recurring","rules","settings","photos"] as const;
 export type StoreName = typeof PROFILE_STORES[number];
 const META_DB = "fin-meta";
+const META_VERSION = 2;
 const profileDbName = (id: string) => `fin-profile-${id}`;
 const PROFILE_VERSION = 2;
 
@@ -30,7 +31,7 @@ function open(name: string, stores: readonly string[], version = 1): Promise<IDB
   conns.set(name, p);
   return p;
 }
-export const openMeta = () => open(META_DB, ["profiles", "app"]);
+export const openMeta = () => open(META_DB, ["profiles", "app", "snapshots"], META_VERSION);
 export const openProfile = (id: string) => open(profileDbName(id), PROFILE_STORES, PROFILE_VERSION);
 
 export class Store<T extends { id: string }> {

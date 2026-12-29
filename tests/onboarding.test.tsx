@@ -3,7 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Onboarding } from "../src/ui/Onboarding";
-import { listProfiles } from "../src/core/profiles";
+import { listProfiles, createProfile } from "../src/core/profiles";
+import { backupJson } from "../src/core/backup";
 import { loadAll } from "../src/data";
 
 const mock = vi.hoisted(() => ({ failAdd: false }));
@@ -88,6 +89,24 @@ describe("onboarding flow", () => {
     try { await click("Finish"); await vi.waitFor(() => expect(box.querySelector('[role="alert"]')?.textContent).toContain("disk full")); } finally { mock.failAdd = false; }
     expect(h1()).toBe("About you"); expect(onDone).not.toHaveBeenCalled();
     expect((await listProfiles()).some(p => p.name === "Half")).toBe(false);
+    root.unmount();
+  });
+  it("shows which damaged entries were skipped before leaving a restored backup", async () => {
+    await createProfile("Source");
+    const data = JSON.parse(await backupJson());
+    data.profiles[0].stores.categories = [{ id: "bad" }];
+    const file = new File([JSON.stringify(data)], "backup.json", { type: "application/json" });
+    const box = document.createElement("div"); document.body.append(box);
+    const onDone = vi.fn(); const root = createRoot(box);
+    await act(async () => { root.render(<Onboarding first onDone={onDone} />); });
+    const input = box.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(box.querySelector('[role="status"]')?.textContent).toContain("Skipped damaged entries: categories (1)."));
+    expect(onDone).not.toHaveBeenCalled();
+    await act(async () => { ([...box.querySelectorAll("button")].find(b => b.textContent === "Continue") as HTMLButtonElement).click(); });
+    expect(onDone).toHaveBeenCalled();
+    expect((await listProfiles()).some(p => p.name === "Source (restored)")).toBe(true);
     root.unmount();
   });
 });

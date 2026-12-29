@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Transactions } from "../src/ui/Transactions";
 import { createProfile } from "../src/core/profiles";
 import { loadAll, type Data } from "../src/data";
+import { listSnapshots } from "../src/core/backup";
 import type { Item } from "../src/core/model";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -158,6 +159,21 @@ describe("transactions screen", () => {
     await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Show more")!.click(); });
     expect(box.querySelectorAll("table.tx tbody tr")).toHaveLength(205);
     expect(box.textContent).not.toContain("Show more");
+    root.unmount();
+  });
+  it("keeps an automatic snapshot before importing a CSV file", async () => {
+    const p = await createProfile("ImpSnap");
+    const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [], planned: [], txs: [], cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    const input = [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith("Import CSV"))!.querySelector("input") as HTMLInputElement;
+    const file = new File(["Date,Amount,Description\n2026-05-02,-10,Snack\n"], "tx.csv", { type: "text/csv" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect([...box.querySelectorAll("button")].some(b => b.textContent === "Import 1 transactions")).toBe(true));
+    await act(async () => { ([...box.querySelectorAll("button")].find(b => b.textContent === "Import 1 transactions") as HTMLButtonElement).click(); });
+    await vi.waitFor(async () => expect((await loadAll(p.id)).txs).toHaveLength(1));
+    expect((await listSnapshots()).some(s => s.reason === "Before CSV import")).toBe(true);
     root.unmount();
   });
 });

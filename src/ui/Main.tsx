@@ -5,7 +5,7 @@ import { balanceOn, netWorthTx, postings, type Tx } from "../core/transactions";
 import { typeLabel } from "../core/templates";
 import { profileStore, renameProfile, deleteProfile, setActiveProfile, type Profile } from "../core/profiles";
 import { loadAll, addItem, addValuation, deleteItem, restoreItem, deleteValuation, patchSettings, renameItem, sellAsset, type Data, type DeletedItem } from "../data";
-import { backupJson, restoreBackup } from "../core/backup";
+import { backupJson, restoreBackup, listSnapshots, restoreSnapshot, restoreSummary, markBackupExported, lastBackupAt, backupNotice, MAX_SNAPSHOTS, type SnapshotInfo } from "../core/backup";
 import { isStoragePersisted, storageUsage } from "../core/storage";
 import { subscribeChanges } from "../core/sync";
 import { Transactions } from "./Transactions";
@@ -83,7 +83,7 @@ function Row({ pid, item, all, vals, txs, photos, plans, reload, onDeleted }: { 
         <label>New {item.kind === "asset" ? "value" : "amount owed"} (R)<input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} /></label>
         <button onClick={save}>Save value</button></div>{err && <p className="err" role="alert">{err}</p>}</>}
       <p className="hint">Saving a value sets a new starting point, for example from your bank statement. Transactions entered after it are added on top. "Entered" is the day you typed it in.</p>
-      {!item.soldAt && <label className="toggle-field"><input type="checkbox" checked={isLiquidItem(item)} onChange={async e => { await (await profileStore<Item>(pid, "accounts")).put({ ...item, liquid: e.target.checked }); reload(); }} />Liquid / available for transactions</label>}
+      {!item.soldAt && <label className="toggle-field"><input type="checkbox" checked={isLiquidItem(item)} onChange={async e => { const liquid = e.target.checked; await (await profileStore<Item>(pid, "accounts")).put({ ...item, liquid }); reload(); }} />Liquid / available for transactions</label>}
       <div className="wide"><table><thead><tr><th>Date</th><th>What</th><th>Amount</th><th>Entered</th><th></th></tr></thead><tbody>{events.map(e => <tr key={e.key}><td>{e.date}</td><td>{e.what}</td><td>{e.amount}</td><td>{localDay(e.at)}</td>
         <td>{e.del && mine.length > 1 && <button className="ghost" onClick={async () => { await deleteValuation(pid, e.del); reload(); }}>Delete</button>}</td></tr>)}</tbody></table></div>
       {item.kind === "asset" && !item.soldAt && <><Photos pid={pid} item={item} onChange={reload} /><details className="sub"><summary><Tip t="Estimates how much a vehicle or other asset may be worth in future, using a yearly loss rate you choose.">Depreciation calculator</Tip></summary>
@@ -109,8 +109,11 @@ function Items({ pid, kind, data, reload, onDeleted }: { pid: string; kind: Kind
 export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggleEasterEggs }: { pid: string; profiles: Profile[]; refresh: () => void; onNew: () => void; easterEggsEnabled?: boolean; onToggleEasterEggs?: () => void | Promise<void> }) {
   const [loaded, setLoaded] = useState<{ pid: string; data: Data } | null>(null), [loadErr, setLoadErr] = useState(""), [tab, setTab] = useState<Tab>("overview"), [sub, setSub] = useState<BudgetSub>("view"), [tour, setTour] = useState<number | null>(null), auto = useRef(false), seq = useRef(0);
   const [undo, setUndo] = useState<{ snap: DeletedItem; msg: string; blocked?: boolean } | null>(null), [backupMsg, setBackupMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [snaps, setSnaps] = useState<SnapshotInfo[]>([]), [lastBackup, setLastBackup] = useState<string | null>(() => lastBackupAt());
+  const refreshSnaps = () => { listSnapshots().then(setSnaps).catch(() => setSnaps([])); };
   const data = loaded?.pid === pid ? loaded.data : null;
   const reload = () => { const p = pid, n = ++seq.current; loadAll(p).then(d => { if (n === seq.current) { setLoaded({ pid: p, data: d }); setLoadErr(""); } }).catch(e => { if (n === seq.current) setLoadErr((e as Error).message || "Could not load your data."); }); };
+  useEffect(() => { refreshSnaps(); }, []);
   useEffect(() => { auto.current = false; setTour(null); setLoadErr(""); setUndo(null); setBackupMsg(null); reload(); return () => { seq.current++; }; }, [pid]);   // switching profiles starts fresh, including the tutorial
   useEffect(() => { if (data?.settings && !data.settings.tutorialDone && !auto.current) { auto.current = true; setTour(0); } }, [data]);   // new profiles see the tutorial once
   useEffect(() => subscribeChanges(() => { reload(); refresh(); }), [pid]);   // another tab saved or switched profile: reload what is on screen
@@ -125,14 +128,19 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
     try {
       const url = URL.createObjectURL(new Blob([await backupJson()], { type: "application/json" })), a = document.createElement("a");
       a.href = url; a.download = `my-money-backup-${today()}.json`; a.click(); URL.revokeObjectURL(url);
+      const at = new Date().toISOString(); markBackupExported(at); setLastBackup(at);
       setBackupMsg({ text: "Backup downloaded. Keep it somewhere safe." });
     } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not make the backup.", bad: true }); }
   };
   const importBackup = async (f?: File) => {
     if (!f) return;
     if (f.size > 100 * 1024 * 1024) return setBackupMsg({ text: "That backup file is over 100 MB, which is too big.", bad: true });
-    try { const made = await restoreBackup(await f.text()); setBackupMsg({ text: `Restored ${made.length} profile${made.length === 1 ? "" : "s"}: ${made.map(x => x.name).join(", ")}.` }); refresh(); }
+    try { const made = await restoreBackup(await f.text()); setBackupMsg({ text: restoreSummary(made) }); refresh(); refreshSnaps(); }
     catch (e) { setBackupMsg({ text: (e as Error).message || "Could not restore that backup.", bad: true }); }
+  };
+  const restoreSnap = async (id: string) => {
+    try { const made = await restoreSnapshot(id); setBackupMsg({ text: restoreSummary(made) }); refresh(); refreshSnaps(); }
+    catch (e) { setBackupMsg({ text: (e as Error).message || "Could not restore that snapshot.", bad: true }); }
   };
   const celebrityNetWorth = easterEggsEnabled ? CELEBRITY_NET_WORTH_USD[me.name.trim().toLowerCase()] : undefined;
   const darkKnightTheme = easterEggsEnabled && DARK_KNIGHT_NAMES.has(me.name.trim().toLowerCase());
@@ -149,8 +157,11 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
           <button className="ghost" onClick={exportBackup}>Export backup (JSON)</button>
           <label className="filebtn">Restore backup<input type="file" accept=".json,application/json" aria-label="Restore backup" onChange={e => { importBackup(e.target.files?.[0]); e.target.value = ""; }} /></label>
           {backupMsg && <p className={backupMsg.bad ? "err" : "hint"} role={backupMsg.bad ? "alert" : "status"}>{backupMsg.text}</p>}
+          {snaps.length > 0 && <details className="snapshots"><summary>Automatic snapshots ({snaps.length})</summary>
+            <p className="hint">Saved automatically before a restore or import. The last {MAX_SNAPSHOTS} are kept on this device.</p>
+            <ul className="list">{snaps.map(s => <li key={s.id}><span>{localDay(s.createdAt)} {new Date(s.createdAt).toTimeString().slice(0, 5)} <small className="muted">{s.reason}</small></span><button className="ghost" onClick={() => restoreSnap(s.id)}>Restore</button></li>)}</ul></details>}
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { try { await deleteProfile(pid); refresh(); } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not delete the profile.", bad: true }); } } }}>Delete profile</button></div></details></div></header>
-    <StorageNote pid={pid} version={data} />
+    <StorageNote pid={pid} version={data} lastBackup={lastBackup} />
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
     {undo && <p className="paid undo-note" role="status">{undo.msg}{!undo.blocked && <> <button className="ghost" onClick={async () => { const name = undo.snap.item.name.trim().toLowerCase(); if (data.items.some(i => i.name.trim().toLowerCase() === name)) { setUndo({ ...undo, blocked: true, msg: `Cannot undo deleting "${undo.snap.item.name}": you already have something with that name. Rename or remove the new one first.` }); return; } await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></>}</p>}
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
@@ -164,12 +175,13 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
 }
 
 const bytesText = (n: number) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-function StorageNote({ pid, version }: { pid: string; version: unknown }) {
+function StorageNote({ pid, version, lastBackup }: { pid: string; version: unknown; lastBackup: string | null }) {
   const [info, setInfo] = useState<{ persisted: boolean; usage: number; quota: number } | null>(null);
   useEffect(() => {
     let live = true; setInfo(null);
     Promise.all([isStoragePersisted(), storageUsage()]).then(([persisted, use]) => { if (live) setInfo({ persisted, usage: use?.usage ?? 0, quota: use?.quota ?? 0 }); });
     return () => { live = false; };
   }, [pid, version]);
-  return <p className="hint storage-note">{info?.persisted ? "Stored on this device and protected from automatic cleanup." : "Stored only on this device, not backed up."}{info ? ` About ${bytesText(info.usage)} used${info.quota ? ` (browser allowance ${bytesText(info.quota)})` : ""}.` : ""} Use Export backup in Profile options to keep a copy.</p>;
+  const notice = backupNotice(new Date(), lastBackup);
+  return <p className="hint storage-note">{info?.persisted ? "Stored on this device and protected from automatic cleanup." : "Stored only on this device, not backed up."}{info ? ` About ${bytesText(info.usage)} used${info.quota ? ` (browser allowance ${bytesText(info.quota)})` : ""}.` : ""} {notice.text}{notice.nudge ? " Use Export backup in Profile options to keep a copy." : ""}</p>;
 }

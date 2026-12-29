@@ -4,9 +4,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Photos } from "../src/ui/Photos";
 import { Depreciation } from "../src/ui/Depreciation";
-import { createProfile } from "../src/core/profiles";
+import { createProfile, profileStore } from "../src/core/profiles";
 import { PROFILE_STORES } from "../src/core/storage";
-import type { Item } from "../src/core/model";
+import type { Item, Photo } from "../src/core/model";
 
 vi.mock("../src/ui/imageResize", () => ({ fileToDataUrl: async (f: File) => `data:image/jpeg;base64,${btoa(f.name)}` }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -51,6 +51,24 @@ describe("Asset photos", () => {
     const { box, root } = await mount(<Photos pid={p.id} item={item} />);
     await vi.waitFor(() => expect(box.querySelector(".thumbs img")).toBeTruthy());
     expect(box.querySelectorAll(".thumbs img").length).toBe(1); expect(box.querySelector(".thumbs img")!.getAttribute("alt")).toBe("mine.jpg");
+    root.unmount();
+  });
+  it("opens the enlarged photo as a labelled dialog, keeps focus inside it, and returns focus on Escape", async () => {
+    const p = await createProfile("PhKeys"), item: Item = { id: "car", kind: "asset", type: "vehicle", name: "Car", isAccount: false, createdAt: "" };
+    await (await profileStore<Photo>(p.id, "photos")).put({ id: "p1", itemId: "car", name: "front.jpg", dataUrl: "data:image/jpeg;base64,AA==", createdAt: "1" });
+    const { box, root } = await mount(<Photos pid={p.id} item={item} />);
+    await vi.waitFor(() => expect(box.querySelector(".thumbs img")).toBeTruthy());
+    const enlarge = box.querySelector('button[aria-label="Enlarge front.jpg"]') as HTMLButtonElement;
+    enlarge.focus();
+    await act(async () => { enlarge.click(); });
+    const dialog = box.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute("aria-modal")).toBe("true"); expect(dialog.getAttribute("aria-label")).toBe("front.jpg");
+    expect(document.activeElement).toBe(dialog.querySelector("button"));
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })); });
+    expect(document.activeElement).toBe(dialog.querySelector("button"));
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(box.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(enlarge);
     root.unmount();
   });
 });

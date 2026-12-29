@@ -108,10 +108,13 @@ export function occurrence(p: Planned, k: number): ISODate | null {
   return p.frequency === "weekly" ? addDays(p.startDate, 7 * k) : addMonths(p.startDate, p.frequency === "monthly" ? k : 12 * k);
 }
 /** Occurrences that have come due (oldest first) and have not been recorded or skipped yet. */
-export function dueNow(p: Planned, today: ISODate, cap = 24): ISODate[] {
+export function dueNow(p: Planned, today: ISODate): ISODate[] {
   if (!p.startDate || !p.accountId) return [];
   const out: ISODate[] = [], done = p.done ?? 0;
   if (p.frequency === "once-off") return done === 0 && p.startDate <= today ? [p.startDate as ISODate] : [];
-  for (let k = done; k < done + cap; k++) { const d = occurrence(p, k)!; if (d > today) break; out.push(d); }
-  return out;
+  for (let k = done; ; k++) {
+    const d = occurrence(p, k);
+    if (!d || d > today) return out;
+    out.push(d);
+  }
 }

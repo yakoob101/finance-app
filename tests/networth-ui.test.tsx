@@ -58,6 +58,35 @@ describe("net worth on the overview", () => {
     expect(car.textContent).toContain("Vehicle");
     root.unmount();
   });
+  it("changes an existing item's liquid setting from its detail panel", async () => {
+    const p = await createProfile("Reliquid");
+    await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1000_00);
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Main pid={p.id} profiles={await listProfiles()} refresh={() => {}} onNew={() => {}} />); });
+    await vi.waitFor(() => expect(box.querySelector(".big")).toBeTruthy());
+    await act(async () => { ([...box.querySelectorAll("nav button")].find(b => b.textContent === "Assets") as HTMLButtonElement).click(); });
+    const item = () => [...box.querySelectorAll("li.item")].find(li => li.textContent?.includes("Bank"))!;
+    const openItem = async () => { const b = item().querySelector("button[aria-expanded]") as HTMLButtonElement; if (b.getAttribute("aria-expanded") !== "true") await act(async () => { b.click(); }); };
+    const liquid = () => [...item().querySelectorAll("label")].find(l => l.textContent?.includes("Liquid / available for transactions"))!.querySelector("input[type=checkbox]") as HTMLInputElement;
+    const rendered = (v: boolean) => vi.waitFor(() => {
+      const b = item().querySelector("button[aria-expanded]")!;
+      if (b.getAttribute("aria-expanded") === "true") expect(liquid().checked).toBe(v);
+      else expect(b.textContent).toBe("Update value / history");
+    });
+    await openItem();
+    expect(liquid().checked).toBe(true);
+    await act(async () => { liquid().click(); });
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items.find(i => i.name === "Bank")?.liquid).toBe(false));
+    await rendered(false);
+    await openItem();
+    expect(liquid().checked).toBe(false);
+    await act(async () => { liquid().click(); });
+    await vi.waitFor(async () => expect((await loadAll(p.id)).items.find(i => i.name === "Bank")?.liquid).toBe(true));
+    await rendered(true);
+    await openItem();
+    expect(liquid().checked).toBe(true);
+    root.unmount();
+  });
   it("sells an asset into a selected liquid account without counting proceeds as income", async () => {
     const p = await createProfile("Sell");
     await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1000_00);
@@ -95,6 +124,7 @@ describe("net worth on the overview", () => {
     await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 1000_00);
     await addItem(p.id, { kind: "asset", type: "vehicle", name: "Car", isAccount: false }, today(), 20_000_00);
     const before = await loadAll(p.id), bank = before.items.find(i => i.name === "Bank")!, car = before.items.find(i => i.name === "Car")!;
+    await new Promise(r => setTimeout(r, 2)); // sale must be entered after the account's opening value
     await sellAsset(p.id, car.id, bank.id, 1500_000, today(), true);
     const data = await loadAll(p.id);
     expect(data.txs[0]).toMatchObject({ type: "income", accountId: bank.id, amount: 1500_000, assetSale: true, assetSaleIncome: true });

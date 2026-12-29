@@ -7,6 +7,7 @@ import type { TxType } from "./core/transactions";
 import { createProfile, deleteProfile, profileStore, setActiveProfile } from "./core/profiles";
 import type { Tx } from "./core/transactions";
 import { addItem, loadAll, nowISO, uid } from "./data";
+import { saveSnapshot } from "./core/backup";
 
 export interface StartPlan { profileName: string; accounts: { name: string; type: string; opening: Cents }[] }
 const provisional = (plan: StartPlan): Item[] => plan.accounts.map((a, i) => ({ id: `p${i}`, ...typeInfo(a.type), type: a.type, name: a.name, createdAt: "" }));
@@ -26,6 +27,7 @@ export function previewStart(rows: string[][], map: ColMap, plan: StartPlan) {
  */
 export async function runStart(rows: string[][], map: ColMap, plan: StartPlan, today: ISODate) {
   if (!plan.accounts.length) throw new Error("There is no account to import into.");
+  try { await saveSnapshot("Before CSV import"); } catch { /* the snapshot is a safety net; do not block the import */ }
   const { ok: first } = buildImport(rows, map, provisional(plan), [], "p0", []), earliest = first.map(d => d.date).sort()[0] ?? today;
   const p = await createProfile(plan.profileName);
   try {

@@ -31,4 +31,24 @@ describe("profiles", () => {
     expect(await getActiveProfileId()).toBe(a.id);
     expect(await (await profileStore(b.id, "accounts")).all()).toEqual([]);
   });
+  it("puts the profile back if its database cannot be deleted", async () => {
+    const p = await createProfile("Blocked");
+    await (await profileStore<{ id: string }>(p.id, "accounts")).put({ id: "a" });
+    await setActiveProfile(p.id);
+    const raw = await new Promise<IDBDatabase>((res, rej) => {
+      const r = indexedDB.open(`fin-profile-${p.id}`);
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    await expect(deleteProfile(p.id)).rejects.toThrow(/Another tab/);
+    expect((await listProfiles()).some(x => x.id === p.id)).toBe(true);
+    expect(await getActiveProfileId()).toBe(p.id);
+    // The other tab's open connection still sees the data untouched.
+    const rows = await new Promise<unknown[]>((res, rej) => { const r = raw.transaction("accounts").objectStore("accounts").getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    expect(rows).toEqual([{ id: "a" }]);
+    raw.close();
+    await new Promise(r => setTimeout(r, 0));
+    await deleteProfile(p.id);
+    expect((await listProfiles()).some(x => x.id === p.id)).toBe(false);
+    expect(await getActiveProfileId()).not.toBe(p.id);
+  });
 });
