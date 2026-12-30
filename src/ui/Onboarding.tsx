@@ -31,11 +31,11 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
   const go = (n: number) => { setErr(""); setStep(n); };
 
   const about = () => {
-    const m = Number(bm), y = Number(by), i = tryRand(inc);
+    const m = bm ? Number(bm) : undefined, y = Number(by), i = inc.trim() ? tryRand(inc) : 0;
     if (!name.trim()) return setErr("Enter a profile name.");
-    if (!m) return setErr("Choose your birth month.");
+    if (m !== undefined && (!Number.isInteger(m) || m < 1 || m > 12)) return setErr("Choose a valid birth month or leave it blank.");
     if (!by.trim() || !Number.isInteger(y) || y < 1900 || y > new Date().getFullYear()) return setErr("Enter your birth year, for example 1990.");
-    if (i === null || i < 0) return setErr("Enter your income, for example 15000. Use 0 if none.");
+    if (i === null || i < 0) return setErr("Enter your income, for example 15000, or leave it blank to use 0.");
     go(2);
   };
   const addPlanned = () => {
@@ -49,7 +49,7 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     let id: string | undefined;
     try {
       const p = await createProfile(name); id = p.id;
-      const s: Settings = { id: "settings", name: name.trim(), birthMonth: Number(bm), birthYear: Number(by), incomeAmount: tryRand(inc) ?? 0, incomePeriod: per };
+      const s: Settings = { id: "settings", name: name.trim(), ...(bm ? { birthMonth: Number(bm) } : {}), birthYear: Number(by), incomeAmount: inc.trim() ? (tryRand(inc) ?? 0) : 0, incomePeriod: per };
       await (await profileStore<Settings>(p.id, "settings")).put(s);
       for (const x of list) await addItem(p.id, { kind: x.kind, type: x.type, name: x.name, isAccount: x.isAccount, liquid: x.liquid }, today(), x.value);
       await (await profileStore<Planned>(p.id, "recurring")).putMany(planned);
@@ -83,12 +83,12 @@ export function Onboarding({ first, onCancel, onDone }: { first: boolean; onCanc
     {restored && <><p className="hint" role="status">{restored}</p><button onClick={onDone}>Continue</button></>}
     {restoring && <p className="hint" role="status">Restoring your backup…</p>}{err && <p className="err" role="alert">{err}</p>}
     <div className="nav">{onCancel && <button className="ghost" onClick={onCancel}>Cancel</button>}<label className="filebtn">Restore a backup<input type="file" accept=".json,application/json" aria-label="Restore a backup" disabled={restoring} onChange={e => { restore(e.target.files?.[0]); e.target.value = ""; }} /></label><button className="ghost" onClick={() => setMode("import")}>Import a CSV file</button><button onClick={() => go(1)} disabled={restoring}>{first ? "Get started" : "Set up profile"}</button></div></main>;
-  if (step === 1) return <Frame key="step1" step={1} title="About you" intro="We use your birth year and month because some tax rules depend on age. Your income helps with budgeting. All of it stays on this device." back={() => go(0)} next={about}>
+  if (step === 1) return <Frame key="step1" step={1} title="About you" intro="Birth year is needed for age-based tax estimates; birth month is optional and can make them more precise. Income is optional and defaults to R0 if left blank. All of it stays on this device." back={() => go(0)} next={about}>
     <div className="form">
       <label>Profile name<input value={name} onChange={e => setName(e.target.value)} /></label>
-      <label><Tip t={G.birthMonth}>Birth month</Tip><select value={bm} onChange={e => setBm(e.target.value)}><option value="">Choose…</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
+      <label><Tip t={G.birthMonth}>Birth month (optional)</Tip><select value={bm} onChange={e => setBm(e.target.value)}><option value="">Skip for now</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
       <label>Birth year<input inputMode="numeric" value={by} onChange={e => setBy(e.target.value)} /></label>
-      <label><Tip t={G.gross}>Income from your job, before tax (R)</Tip><input inputMode="decimal" value={inc} onChange={e => setInc(e.target.value)} /></label>
+      <label><Tip t={G.gross}>Income from your job, before tax (R; optional)</Tip><input inputMode="decimal" value={inc} onChange={e => setInc(e.target.value)} /></label>
       <label>How often<select value={per} onChange={e => setPer(e.target.value as Freq)}>{FREQ.map(f => <option key={f}>{f}</option>)}</select></label>
     </div>{err && <p className="err" role="alert">{err}</p>}</Frame>;
   if (step === 2) return <Frame key="step2" step={2} title="Your accounts" intro={<>Do you have any <Tip t={G.accounts}>bank or savings accounts</Tip>, a <Tip t={G.tfsa}>TFSA</Tip>, or a <Tip t={G.ra}>retirement annuity</Tip>? Add each one with its balance.</>} back={() => go(1)} next={() => go(3)} skip={() => go(3)}>

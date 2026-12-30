@@ -75,6 +75,20 @@ describe("net worth and spending trends", () => {
 });
 
 describe("debt payoff planner", () => {
+  it("rejects a zero minimum payment instead of saving a value the planner cannot use", async () => {
+    const p = await createProfile("Debt zero");
+    await addItem(p.id, { kind: "liability", type: "credit-card", name: "Card", isAccount: false }, today(), 1000_00);
+    const { box, root } = await mount(p.id);
+    await click(box.querySelector('[data-tab="liability"]')!);
+    const planner = box.querySelector("[data-debt-planner]")!;
+    await type(planner.querySelector('input[aria-label="Interest rate % per year for Card"]') as HTMLInputElement, "20");
+    await type(planner.querySelector('input[aria-label="Minimum monthly payment in rand for Card"]') as HTMLInputElement, "0");
+    await click(planner.querySelector('button[aria-label="Save rate and minimum for Card"]')!);
+    expect(planner.textContent).toContain("Enter a minimum payment above 0");
+    expect((await loadAll(p.id)).items.find(i => i.name === "Card")?.minPayment).toBeUndefined();
+    root.unmount(); box.remove();
+  });
+
   it("saves a liability's rate and minimum payment and shows avalanche vs snowball", async () => {
     const p = await createProfile("Debt");
     await addItem(p.id, { kind: "liability", type: "credit-card", name: "Card", isAccount: false }, today(), 1000_00);

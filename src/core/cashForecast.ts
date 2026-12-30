@@ -1,10 +1,10 @@
 import type { Item, Planned, Valuation } from "./model";
-import { addDays, isValidDate, type ISODate } from "./dates";
+import { addDays, dayNumber, isValidDate, type ISODate } from "./dates";
 import { isLiquidItem } from "./model";
 import { balanceOn, type Tx } from "./transactions";
 import { occurrence } from "./budget";
 
-export interface ForecastEvent { plan: Planned; date: ISODate; overdue: boolean }
+export interface ForecastEvent { plan: Planned; date: ISODate }
 export interface ForecastDay { date: ISODate; events: ForecastEvent[]; income: number; expenses: number; balance: number }
 
 /** A 30-day estimate from today's liquid balances and dated plans; it never changes account values. */
@@ -17,12 +17,18 @@ export function cashForecast(plans: Planned[], items: Item[], vals: Valuation[],
   const events: ForecastEvent[] = [];
   for (const plan of plans) {
     if (!plan.startDate || !isValidDate(plan.startDate)) continue;
-    const done = plan.done ?? 0;
-    for (let index = done; ; index++) {
+    let index = plan.done ?? 0;
+    if (plan.frequency === "weekly") index = Math.max(index, Math.ceil((dayNumber(today) - dayNumber(plan.startDate)) / 7));
+    else if (plan.frequency === "monthly" || plan.frequency === "annual") {
+      const [startYear, startMonth] = plan.startDate.split("-").map(Number), [todayYear, todayMonth] = today.split("-").map(Number);
+      const interval = plan.frequency === "annual" ? 12 : 1;
+      index = Math.max(index, Math.floor(((todayYear - startYear) * 12 + todayMonth - startMonth) / interval));
+    }
+    while (occurrence(plan, index) && occurrence(plan, index)! < today) index++;
+    for (; ; index++) {
       const date = occurrence(plan, index);
       if (!date || date > end) break;
-      if (date >= today) events.push({ plan, date, overdue: false });
-      else events.push({ plan, date: today, overdue: true });
+      events.push({ plan, date });
       if (plan.frequency === "once-off") break;
     }
   }

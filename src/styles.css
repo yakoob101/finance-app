@@ -173,6 +173,7 @@ progress{display:block;width:100%;height:1rem;accent-color:var(--green)}
 .learn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.8rem}
 .learn-card{border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:8px;padding:.7rem 1rem;background:#fff}
 .learn-card h3{margin:.2rem 0 .4rem}.learn-card p{min-height:5.5rem;color:var(--mute)}
+.learn-lesson{display:flex;flex-direction:column;align-items:flex-start}.learn-lesson p{min-height:0}.learn-lesson .learn-example{width:100%;padding:.55rem .7rem;border-radius:6px;background:var(--tealbg);color:var(--ink)}
 .glossary{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:.6rem;margin:.7rem 0}
 .glossary>div{padding:.65rem .8rem;border-radius:8px;background:var(--accentbg)}
 .glossary dt{font-weight:700}.glossary dd{margin:.15rem 0 0;color:var(--mute)}
@@ -184,3 +185,37 @@ nav button[data-tab=learn]{--c:var(--teal)}
 /* ---- update prompt (outside the React app, so it survives reloads) ---- */
 .update-banner{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:60;display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 2rem);padding:.6rem .9rem;border:2px solid #0b6b86;border-radius:10px;background:#fff;color:#12202c;box-shadow:0 8px 24px rgba(18,32,44,.25);font-weight:600}
 .update-banner button{background:#0b6b86;border-color:#0b6b86;color:#fff}
+
+/* Keep dense content usable on narrow screens instead of clipping it. */
+.app,section,.panel,.card,.wide,label{min-width:0}
+.wide{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+input,select,textarea{min-width:0;max-width:100%}
+.chartbox{min-width:0}
+.chartbox svg{width:100%;height:100%}
+
+@media(max-width:600px){
+  .app{padding:.65rem}
+  section,.panel{padding:1rem}
+  .card{width:100%;padding:1.1rem}
+  .form,.stats,.filters,.sum,.meta,.checks,.learn-grid,.glossary,.ratebar{grid-template-columns:minmax(0,1fr)}
+  .tools{max-width:100%}
+  .tools>label{flex:1 1 9rem}
+  nav button{padding-inline:.75rem}
+  table.tx td:nth-child(1){order:1}
+  table.tx td:nth-child(2){order:2}
+  table.tx td:nth-child(5){order:3;margin-left:auto;font-size:1rem;text-align:right}
+  table.tx td:nth-child(5)::before{content:"Amount: ";font-size:.8rem;font-weight:400;color:var(--mute)}
+  table.tx td:nth-child(3){order:4;flex-basis:100%;overflow-wrap:anywhere}
+  table.tx td:nth-child(4){order:5;flex-basis:100%;color:var(--ink)}
+  table.tx td:nth-child(6){order:6;flex-basis:100%;margin:0;text-align:right;font-size:.85rem}
+  table.tx td:nth-child(6)::before{content:"Balance after: ";color:var(--mute)}
+  table.tx td:nth-child(7){order:7;display:flex;gap:.35rem;flex-basis:100%;flex-wrap:wrap}
+  table.tx td button{min-height:2.5rem;padding:.35rem .65rem}
+}
+@media(max-width:360px){
+  .app{padding:.5rem}
+  section,.panel{padding:.8rem}
+  .appbar{gap:.5rem}
+  .brand b{font-size:1.3rem}
+  .coach{left:.35rem;right:.35rem;bottom:.35rem}
+}

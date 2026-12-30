@@ -71,7 +71,7 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
       </div>
       <h4>Upcoming bills and income</h4>
       <ul className="list">{forecast.days.map(day => <li key={day.date} data-forecast-day={day.date}>
-        <span><b>{day.date}</b><small className="muted">{day.events.map(e => `${e.plan.name}${e.overdue ? " (overdue)" : ""}`).join(", ")}</small></span>
+        <span><b>{day.date}</b><small className="muted">{day.events.map(e => e.plan.name).join(", ")}</small></span>
         <span>Income {formatRand(day.income)} · expenses {formatRand(day.expenses)}</span>
         <b>After plans: {formatRand(day.balance)}</b>
       </li>)}</ul>

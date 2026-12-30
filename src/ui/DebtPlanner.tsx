@@ -13,7 +13,7 @@ function DebtFields({ pid, item, reload }: { pid: string; item: Item; reload: ()
   const save = async () => {
     const r = rate.trim() === "" ? undefined : Number(rate), m = min.trim() === "" ? undefined : tryRand(min);
     if (r !== undefined && (!Number.isFinite(r) || r < 0 || r > 200)) return setErr("Enter a yearly interest rate between 0 and 200%.");
-    if (m !== undefined && (m === null || m < 0)) return setErr("Enter a minimum payment like 500 or 1 250,50.");
+    if (m !== undefined && (m === null || m <= 0)) return setErr("Enter a minimum payment above 0, like 500 or 1 250,50.");
     await (await profileStore<Item>(pid, "accounts")).put({ ...item, rate: r, minPayment: m ?? undefined });
     setErr(""); reload();
   };

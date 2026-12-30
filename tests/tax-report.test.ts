@@ -15,12 +15,17 @@ describe("South African tax-year reporting", () => {
     tx("groceries", "2027-02-28", "expense", 5_000, "Food"),
     tx("transfer", "2026-05-01", "transfer", 20_000),
     tx("debt", "2026-06-01", "debt-payment", 10_000),
+    { ...tx("asset-sale", "2026-07-01", "transfer", 50_000), assetSale: true },
+    { ...tx("income-sale", "2026-08-01", "income", 60_000), assetSale: true },
   ];
 
   it("uses the March-to-February range and excludes transfers and debt payments from income/expense totals", () => {
     const report = taxYearReport(txs, cats, 2027);
-    expect(report).toMatchObject({ start: "2026-03-01", end: "2027-02-28", income: 100_000, investmentIncome: 500, expenses: 5_000 });
-    expect(report.transactions.map(t => t.id)).toEqual(["salary", "interest", "groceries"]);
+    expect(report).toMatchObject({ start: "2026-03-01", end: "2027-02-28", income: 160_000, investmentIncome: 500, expenses: 5_000 });
+    expect(report.transactions.map(t => t.id)).toEqual(["salary", "interest", "income-sale", "groceries"]);
+    expect(report.assetSales.map(t => t.id)).toEqual(["asset-sale", "income-sale"]);
+    expect(report.assetSaleProceeds).toBe(110_000);
+    expect(report.exportTransactions.map(t => t.id)).toEqual(["salary", "interest", "asset-sale", "income-sale", "groceries"]);
     expect(report.categories).toContainEqual({ kind: "expense", category: "Food", amount: 5_000, transactions: 1 });
   });
 
@@ -29,8 +34,11 @@ describe("South African tax-year reporting", () => {
     expect(csv).toContain("2026/27");
     expect(csv).toContain("2026-03-01");
     expect(csv).toContain("Amounts are recorded totals, not a determination of tax treatment.");
+    expect(csv).toContain("Asset sale proceeds (gross; reference only, not a capital-gains calculation)");
+    expect(csv).toContain("asset-sale");
     expect(csv).toContain("groceries");
     expect(csv).not.toContain("before");
-    expect(csv).not.toContain("transfer");
+    expect(csv).not.toContain("2026-05-01");
+    expect(csv).not.toContain("2026-06-01");
   });
 });

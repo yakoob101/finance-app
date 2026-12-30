@@ -14,7 +14,12 @@ export interface TaxCategoryTotal {
 
 export function taxYearReport(txs: Tx[], cats: Category[], taxYear: number) {
   const range = taxYearRange(taxYear);
-  const transactions = txs.filter(t => isValidDate(t.date) && t.date >= range.start && t.date <= range.end && sideOfType(t.type) !== null)
+  const inTaxYear = txs.filter(t => isValidDate(t.date) && t.date >= range.start && t.date <= range.end);
+  const transactions = inTaxYear.filter(t => sideOfType(t.type) !== null)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const assetSales = inTaxYear.filter(t => t.assetSale)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const exportTransactions = [...new Map([...transactions, ...assetSales].map(t => [t.id, t])).values()]
     .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   const totals = summarize(transactions), grouped = new Map<string, TaxCategoryTotal>();
   for (const t of transactions) {
@@ -26,7 +31,7 @@ export function taxYearReport(txs: Tx[], cats: Category[], taxYear: number) {
     grouped.set(key, row);
   }
   const categories = [...grouped.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.category.localeCompare(b.category));
-  return { ...range, taxYear, income: totals.income, investmentIncome: totals.investmentIncome, expenses: totals.expenses, categories, transactions };
+  return { ...range, taxYear, income: totals.income, investmentIncome: totals.investmentIncome, expenses: totals.expenses, categories, transactions, assetSales, assetSaleProceeds: assetSales.reduce((sum, sale) => sum + sale.amount, 0), exportTransactions };
 }
 
 const safe = (s: string) => /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
@@ -43,14 +48,15 @@ export function taxYearCsv(txs: Tx[], cats: Category[], items: Item[], taxYear: 
     ["Income", toPlain(report.income)],
     ["Investment income", toPlain(report.investmentIncome)],
     ["Expenses and fees", toPlain(report.expenses)],
+    ["Asset sale proceeds (gross; reference only, not a capital-gains calculation)", toPlain(report.assetSaleProceeds)],
     [],
     ["Category totals", "Kind", "Transactions", "Amount (R)"],
     ...report.categories.map(x => [safe(x.category), x.kind, String(x.transactions), toPlain(x.amount)]),
     [],
-    ["Transactions", "Date", "Type", "Description", "Category", "Account from", "Account to", "Amount (R)", "Notes"],
-    ...report.transactions.map(t => {
+    ["Transactions", "Date", "Type", "Description", "Category", "Account from", "Account to", "Amount (R)", "Asset sale proceeds (reference)", "Notes"],
+    ...report.exportTransactions.map(t => {
       const f = flow(t), id = resolveCategory(t, cats, sideOfType(t.type) ?? undefined);
-      return ["", t.date, t.type, safe(t.description), safe(id ? pathOf(cats, id) : "Uncategorised"), safe(accountName(f.from)), safe(accountName(f.to)), toPlain(t.amount), safe(t.notes ?? "")];
+      return ["", t.date, t.type, safe(t.description), safe(id ? pathOf(cats, id) : "Uncategorised"), safe(accountName(f.from)), safe(accountName(f.to)), toPlain(t.amount), t.assetSale ? toPlain(t.amount) : "", safe(t.notes ?? "")];
     }),
   ];
   return "\uFEFF" + toCsv(rows);

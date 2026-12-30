@@ -52,7 +52,10 @@ describe("new planning and learning screens", () => {
     await settle();
     expect(box.querySelector("[data-learn]")?.textContent).toContain("Money words, in plain language");
     expect(box.querySelector("[data-learn]")?.textContent).toContain("Net worth");
+    expect(box.querySelector("[data-learn]")?.textContent).toContain("See how compound growth works");
+    expect(box.querySelector("[data-learn]")?.textContent).toContain("R1 102,50 after two");
     expect([...box.querySelectorAll("[data-learn] button")].some(b => b.textContent === "Create a savings goal")).toBe(true);
+    await press(box, "Open the debt planner"); expect(box.querySelector("nav button.on")?.textContent).toBe("Liabilities");
     root.unmount(); box.remove();
   });
 
@@ -60,7 +63,10 @@ describe("new planning and learning screens", () => {
     const profile = await createProfile("Tax report UI");
     await addItem(profile.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, today(), 0);
     const bank = (await loadAll(profile.id)).items[0];
-    await (await profileStore<Tx>(profile.id, "transactions")).put({ id: "salary", date: today(), type: "income", accountId: bank.id, category: "", amount: 500_00, description: "Pay", createdAt: new Date().toISOString() });
+    await (await profileStore<Tx>(profile.id, "transactions")).putMany([
+      { id: "salary", date: today(), type: "income", accountId: bank.id, category: "", amount: 500_00, description: "Pay", createdAt: new Date().toISOString() },
+      { id: "asset-sale", date: today(), type: "transfer", accountId: bank.id, category: "", amount: 25_000_00, description: "Sale of car", assetSale: true, createdAt: new Date().toISOString() },
+    ]);
     const { box, root } = await mount(profile.id);
     await press(box, "Transactions");
     const report = box.querySelector("[data-tax-report]")!;
@@ -68,6 +74,8 @@ describe("new planning and learning screens", () => {
     expect(report.textContent).toContain("Download tax-year CSV");
     expect(report.textContent).toContain("Uncategorised");
     expect(report.textContent).toContain("Income");
+    expect(report.textContent).toContain("Asset sale proceeds (reference)");
+    expect(report.textContent).toContain("Sale of car");
     root.unmount(); box.remove();
   });
 

@@ -60,6 +60,20 @@ describe("onboarding flow", () => {
     expect(box.querySelector("h1")?.textContent).toBe("About you");
     root.unmount();
   });
+  it("allows an unknown birth month and treats blank income as zero", async () => {
+    const box = document.createElement("div"); document.body.append(box);
+    const onDone = vi.fn(); const root = createRoot(box);
+    await act(async () => { root.render(<Onboarding first onDone={onDone} />); });
+    const click = async (label: string) => { const b = [...box.querySelectorAll("button")].find(x => x.textContent === label); expect(b, `button ${label}`).toBeTruthy(); await act(async () => { b!.click(); }); };
+    await click("Get started");
+    await act(async () => { const [n, y] = [...box.querySelectorAll("input")] as HTMLInputElement[]; setField(n, "Optional details"); setField(y, "1990"); });
+    await click("Next"); expect(box.querySelector("h1")?.textContent).toBe("Your accounts");
+    await click("Next"); await click("Next"); await click("Next"); await click("Finish");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled());
+    const settings = (await loadAll((await listProfiles()).find(p => p.name === "Optional details")!.id)).settings;
+    expect(settings?.birthMonth).toBeUndefined(); expect(settings?.incomeAmount).toBe(0);
+    root.unmount();
+  });
   it("does not create two profiles if Finish is pressed twice quickly", async () => {
     const box = document.createElement("div"); document.body.append(box);
     const onDone = vi.fn(); const root = createRoot(box);

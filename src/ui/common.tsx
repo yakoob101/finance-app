@@ -17,7 +17,7 @@ export const G = {
   tfsa: "Tax-free savings account. Growth is tax-free, but there are yearly and lifetime contribution limits.",
   ra: "Retirement annuity. A retirement fund you pay into yourself; contributions can reduce your tax.",
   gross: "Income before tax and other deductions.",
-  birthMonth: "Some tax rules depend on your age on certain dates, so the app uses your birth month.",
+  birthMonth: "Some tax estimates depend on your age at the end of the tax year. Add your birth month for a more precise estimate, or leave it blank if you prefer.",
   valuation: "A dated value for an item. Add new ones over time to track growth or loss.",
   income: "Money you earn, such as pay, and interest or returns paid into your accounts.",
   transfer: "Moving money between your own accounts. It is not income or spending.",
