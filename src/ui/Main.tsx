@@ -17,6 +17,8 @@ import { Depreciation } from "./Depreciation";
 import { G, Tip, ItemForm, Intro, today, tryRand, localDay, usePhotos, type BudgetSub, type Tab } from "./common";
 import { Overview } from "./Overview";
 import { Tutorial } from "./Tutorial";
+import { DebtPlanner } from "./DebtPlanner";
+import { Learn } from "./Learn";
 
 const CELEBRITY_NET_WORTH_USD: Record<string, number> = {
   "warren buffet": 149_000_000_000,
@@ -103,6 +105,7 @@ function Items({ pid, kind, data, reload, onDeleted }: { pid: string; kind: Kind
     {sections.map(([t, xs]) => <div key={t}>{kind === "asset" && <h3><Tip t={t === "Liquid assets" ? "Liquid means easy to turn into cash or spend." : "Non-liquid means not easy to turn into cash or spend."}>{t}</Tip></h3>}
       {xs.length ? <ul className="items">{xs.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={photos} plans={data.planned} reload={reload} onDeleted={onDeleted} />)}</ul> : <p className="hint">{kind === "asset" ? t === "Liquid assets" ? "No liquid assets yet. Add cash, a bank account or savings, or mark an item as liquid." : "No non-liquid assets yet. Add property, a vehicle or valuables." : "Nothing owed yet. Add a loan, card or bond with the form above."}</p>}</div>)}
     {kind === "asset" && soldItems.length > 0 && <details className="sub"><summary>Sold assets ({soldItems.length})</summary><ul className="items">{soldItems.map(i => <Row key={i.id} pid={pid} item={i} all={data.items} vals={data.vals} txs={data.txs} photos={photos} plans={data.planned} reload={reload} onDeleted={onDeleted} />)}</ul></details>}
+    {kind === "liability" && <DebtPlanner pid={pid} data={data} reload={reload} />}
   </section>;
 }
 
@@ -145,7 +148,7 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
   const celebrityNetWorth = easterEggsEnabled ? CELEBRITY_NET_WORTH_USD[me.name.trim().toLowerCase()] : undefined;
   const darkKnightTheme = easterEggsEnabled && DARK_KNIGHT_NAMES.has(me.name.trim().toLowerCase());
   const closeTour = async () => { setTour(null); await patchSettings(pid, { tutorialDone: true }); reload(); };
-  const labels: Record<Tab, string> = { overview: "Overview", asset: "Assets", liability: "Liabilities", transactions: "Transactions", budgets: "Budgets", projections: "Projections", rules: "Tax rules" };
+  const labels: Record<Tab, string> = { overview: "Overview", asset: "Assets", liability: "Liabilities", transactions: "Transactions", budgets: "Budgets", projections: "Projections", rules: "Tax rules", learn: "Learn" };
   return <div className={"app" + (tour !== null ? " touring" : "")} data-tab={tab} data-theme={darkKnightTheme ? "dark-knight" : undefined}>
     <header className="appbar"><div className="brand"><b>My Money</b><small>Private. Stored only on this device.</small></div>
       <div className="tools"><label><span className="sr">Profile</span><select value={pid} onChange={async e => { await setActiveProfile(e.target.value); refresh(); }}>{profiles.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -162,7 +165,7 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
             <ul className="list">{snaps.map(s => <li key={s.id}><span>{localDay(s.createdAt)} {new Date(s.createdAt).toTimeString().slice(0, 5)} <small className="muted">{s.reason}</small></span><button className="ghost" onClick={() => restoreSnap(s.id)}>Restore</button></li>)}</ul></details>}
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { try { await deleteProfile(pid); refresh(); } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not delete the profile.", bad: true }); } } }}>Delete profile</button></div></details></div></header>
     <StorageNote pid={pid} version={data} lastBackup={lastBackup} />
-    <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
+    <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules", "learn"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
     {undo && <p className="paid undo-note" role="status">{undo.msg}{!undo.blocked && <> <button className="ghost" onClick={async () => { const name = undo.snap.item.name.trim().toLowerCase(); if (data.items.some(i => i.name.trim().toLowerCase() === name)) { setUndo({ ...undo, blocked: true, msg: `Cannot undo deleting "${undo.snap.item.name}": you already have something with that name. Rename or remove the new one first.` }); return; } await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></>}</p>}
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
     {(tab === "asset" || tab === "liability") && <Items key={`${pid}-${tab}`} pid={pid} kind={tab} data={data} reload={reload} onDeleted={onDeleted} />}
@@ -170,6 +173,7 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
     {tab === "projections" && <Projections key={pid} pid={pid} data={data} reload={reload} />}
     {tab === "rules" && <Rules key={pid} pid={pid} data={data} reload={reload} />}
     {tab === "transactions" && <Transactions key={pid} pid={pid} data={data} reload={reload} />}
+    {tab === "learn" && <Learn go={go} />}
     {tour !== null && <Tutorial step={tour} setStep={setTour} onClose={closeTour} go={go} />}
   </div>;
 }

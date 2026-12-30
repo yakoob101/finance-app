@@ -1,7 +1,8 @@
 import type { Cents } from "./money";
 export type Kind = "asset" | "liability";
 export type Freq = "once-off" | "weekly" | "monthly" | "annual";
-export interface Item { id: string; kind: Kind; type: string; name: string; isAccount: boolean; liquid?: boolean; soldAt?: string; createdAt: string }
+/** A liability's `rate` is the yearly interest rate in percent (for example 21.5) and `minPayment` its monthly minimum in cents. */
+export interface Item { id: string; kind: Kind; type: string; name: string; isAccount: boolean; liquid?: boolean; soldAt?: string; rate?: number; minPayment?: Cents; createdAt: string }
 const LIQUID_ASSET_TYPES = new Set(["cash", "cheque", "savings", "tfsa"]);
 const LIQUID_LIABILITY_TYPES = new Set(["credit-card", "store-account", "overdraft"]);
 /** Legacy records infer liquidity from known types; an explicit value always takes precedence. */
@@ -25,3 +26,5 @@ export interface ProjectionSettings {
 }
 export interface Category { id: string; name: string; parentId: string | null; kind: "expense" | "income"; order: number; createdAt: string }
 export interface Budget { id: string; categoryId: string; period: "weekly" | "monthly"; amount: Cents }
+/** A savings target is a planning label only; `saved` does not change account balances or net worth. */
+export interface Goal { id: `goal:${string}`; name: string; target: Cents; saved: Cents; targetDate?: string; createdAt: string }

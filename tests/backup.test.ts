@@ -3,7 +3,7 @@ import { createProfile, listProfiles, profileStore } from "../src/core/profiles"
 import { PROFILE_STORES, openMeta, Store } from "../src/core/storage";
 import { backupJson, createBackup, readBackup, restoreBackup, freeProfileName, restoreSummary, listSnapshots, restoreSnapshot, saveSnapshot, backupNotice, markBackupExported, lastBackupAt, MAX_SNAPSHOTS, BACKUP_FORMAT } from "../src/core/backup";
 import { loadAll, loadPhotos, addItem, addValuation, deleteItem, restoreItem } from "../src/data";
-import type { Photo, Settings, TaxDetails, ProjectionSettings } from "../src/core/model";
+import type { Item, Photo, Settings, TaxDetails, ProjectionSettings, Goal } from "../src/core/model";
 import type { MarketSettings } from "../src/core/market";
 import { BUILTIN_RULES, type Rule } from "../src/core/rules";
 
@@ -20,6 +20,8 @@ describe("full backup and restore", () => {
     await (await profileStore<TaxDetails>(a.id, "settings")).put({ id: "taxdetails", resident: "yes", tfsaEarlier: 0, tfsaThisYearOutside: 0, interestOutside: 0 });
     await (await profileStore<ProjectionSettings>(a.id, "settings")).put({ id: "projection", years: "20", start: "", contribution: "", freq: "monthly", timing: "end", escalation: "", inflation: "", rates: { conservative: "", middle: "", optimistic: "" }, accounts: ["savings", "tfsa", "ra"], fees: {} });
     await (await profileStore<MarketSettings>(a.id, "settings")).put({ id: "market", rates: {}, fx: {} });
+    const savingsGoal: Goal = { id: "goal:emergency", name: "Emergency fund", target: 100_000, saved: 25_000, targetDate: "2027-03-01", createdAt: "2026-01-01" };
+    await (await profileStore<Goal>(a.id, "settings")).put(savingsGoal);
     await (await profileStore<Rule>(a.id, "rules")).putMany(BUILTIN_RULES);
     await createProfile("Second");
 
@@ -37,6 +39,7 @@ describe("full backup and restore", () => {
     expect(restored.items.map(i => i.name)).toEqual(["Bank"]);
     expect(restored.vals).toEqual(original.vals);
     expect(restored.settings).toEqual(original.settings);
+    expect(restored.goals).toEqual([savingsGoal]);
     expect(restored.rules).toEqual(original.rules);
     expect(await loadPhotos(made.profiles[0].id)).toHaveLength(1);
   });
@@ -158,5 +161,17 @@ describe("automatic snapshots and backup reminders", () => {
     expect(lastBackupAt()).toBeNull();
     markBackupExported("2026-12-01T08:00:00.000Z");
     expect(lastBackupAt()).toBe("2026-12-01T08:00:00.000Z");
+  });
+});
+
+describe("debt planner fields in backups", () => {
+  it("keeps a liability's interest rate and minimum payment through backup and restore", async () => {
+    const p = await createProfile("DebtBackup");
+    await (await profileStore<Item>(p.id, "accounts")).put({ id: "c", kind: "liability", type: "credit-card", name: "Card", isAccount: false, rate: 21.5, minPayment: 500_00, createdAt: "2026-01-01" });
+    const made = await restoreBackup(await backupJson()), restored = made.profiles.find(x => x.name.startsWith("DebtBackup"))!;
+    expect(restored).toBeTruthy();
+    const item = (await loadAll(restored.id)).items.find(i => i.name === "Card")!;
+    expect(item).toMatchObject({ rate: 21.5, minPayment: 500_00 });
+    expect(made.skipped).toEqual([]);
   });
 });

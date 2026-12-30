@@ -1,7 +1,7 @@
 import { profileStore } from "./core/profiles";
 import { openProfile } from "./core/storage";
 import type { StoreName } from "./core/storage";
-import type { Item, Valuation, Settings, Planned, Photo, Category, Budget, TaxDetails, ProjectionSettings } from "./core/model";
+import type { Item, Valuation, Settings, Planned, Photo, Category, Budget, TaxDetails, ProjectionSettings, Goal } from "./core/model";
 import { isLiquidItem } from "./core/model";
 import type { Rule } from "./core/rules";
 import type { MarketSettings } from "./core/market";
@@ -11,13 +11,13 @@ import type { ISODate } from "./core/dates";
 import type { Tx } from "./core/transactions";
 import { announceChange } from "./core/sync";
 const all = async <T extends { id: string }>(p: string, s: StoreName) => (await profileStore<T>(p, s)).all();
-export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings };
+export type Data = { items: Item[]; vals: Valuation[]; settings?: Settings; planned: Planned[]; txs: Tx[]; cats: Category[]; budgets: Budget[]; rules: Rule[]; tax?: TaxDetails; projection?: ProjectionSettings; market?: MarketSettings; goals?: Goal[] };
 /** Main data for a profile. Photos are left out because they are big; screens that show them call loadPhotos. */
 export async function loadAll(pid: string) {
-  const [items, vals, st, planned, txs, cats, budgets, rules] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules")]);
+  const [items, vals, st, planned, txs, cats, budgets, rules] = await Promise.all([all<Item>(pid, "accounts"), all<Valuation>(pid, "valuations"), all<Settings | TaxDetails | ProjectionSettings | MarketSettings | Goal>(pid, "settings"), all<Planned>(pid, "recurring"), all<Tx>(pid, "transactions"), all<Category>(pid, "categories"), all<Budget>(pid, "budgets"), all<Rule>(pid, "rules")]);
   /** Accounts and loans in the order you created them (then by name), not in the random order the database stores them. */
   items.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
-  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market") };
+  return { items, vals, settings: st.find((x): x is Settings => x.id === "settings"), planned, txs, cats, budgets, rules, tax: st.find((x): x is TaxDetails => x.id === "taxdetails"), projection: st.find((x): x is ProjectionSettings => x.id === "projection"), market: st.find((x): x is MarketSettings => x.id === "market"), goals: st.filter((x): x is Goal => x.id.startsWith("goal:")) };
 }
 export const loadPhotos = (pid: string) => all<Photo>(pid, "photos");
 export const uid = () => crypto.randomUUID();
@@ -110,6 +110,8 @@ export async function patchSettings(pid: string, patch: Partial<Omit<Settings, "
 }
 
 export async function saveTaxDetails(pid: string, tax: TaxDetails) { await (await profileStore<TaxDetails>(pid, "settings")).put(tax); }
+export async function saveGoal(pid: string, goal: Goal) { await (await profileStore<Goal>(pid, "settings")).put(goal); }
+export async function deleteGoal(pid: string, id: Goal["id"]) { await (await profileStore<Goal>(pid, "settings")).delete(id); }
 export async function saveRule(pid: string, rule: Rule) { await (await profileStore<Rule>(pid, "rules")).put(rule); }
 export async function resetRule(pid: string, id: string) { await (await profileStore<Rule>(pid, "rules")).delete(id); }
 

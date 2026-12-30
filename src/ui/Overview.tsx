@@ -1,8 +1,12 @@
 import { useMemo, useState } from "react";
 import { formatRand, formatUsd } from "../core/money";
 import { actuals, dueNow, kids, periodRange, plannedFor, rollup } from "../core/budget";
-import { addMonths } from "../core/dates";
+import { addMonths, dayNumber } from "../core/dates";
 import { effectiveRules } from "../core/rules";
+import { confirmRows } from "../core/reconcile";
+import { monthlyTrends } from "../core/trends";
+import { goalProgress, monthlyGoalAmount } from "../core/goals";
+import { LineChart } from "./LineChart";
 import { balanceOn, netWorthTx, summarize } from "../core/transactions";
 import { changeSince, groupBalances } from "../core/overview";
 import { isLiquidItem, type Planned } from "../core/model";
@@ -16,6 +20,7 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
   const photos = usePhotos(pid, data);
   const t = today(), rules = useMemo(() => effectiveRules(data.rules), [data.rules]);
   const nw = netWorthTx(data.items, data.vals, data.txs, t), { start, end } = periodRange("monthly", t);
+  const stale = confirmRows(data.items, data.vals, t).filter(r => r.stale), trends = monthlyTrends(data.items, data.vals, data.txs, t);
   const displayedNetWorth = celebrityNetWorth ?? nw.net;
   const expendableAssets = data.items.filter(i => i.kind === "asset" && !i.soldAt && isLiquidItem(i)).reduce((sum, item) => sum + balanceOn(item, data.vals, data.txs, t).expected, 0);
   const monthTxs = data.txs.filter(x => x.date >= start && x.date <= end && x.date <= t), s = summarize(monthTxs), moneyIn = s.income + s.investmentIncome, left = moneyIn - s.expenses - s.debtPayments;
@@ -43,9 +48,11 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
     { text: "Set up spending categories", done: data.cats.length > 0, to: ["budgets", "categories"] },
     { text: "Set a budget for a category", done: data.budgets.length > 0, to: ["budgets", "view"] },
     { text: "Add an income or expense, such as rent or salary", done: data.planned.some(p => p.startDate && p.accountId), to: ["budgets", "recurring"] },
+    { text: "Create a savings goal", done: (data.goals?.length ?? 0) > 0, optional: true, to: ["budgets", "goals"] },
   ];
   const needed = steps.filter(x => !x.optional), doneN = needed.filter(x => x.done).length, show = doneN < needed.length && !data.settings?.hideChecklist;
   const due = data.planned.filter(p => data.items.some(i => i.id === p.accountId && isLiquidItem(i))).map(p => ({ p, d: dueNow(p, t) })).filter(x => x.d.length);
+  const nextGoal = [...(data.goals ?? [])].filter(g => g.saved < g.target).sort((a, b) => (a.targetDate ?? "9999-12-31").localeCompare(b.targetDate ?? "9999-12-31"))[0], goalMonthly = nextGoal ? monthlyGoalAmount(nextGoal, t) : null;
   const pay = async (p: Planned) => { if (!pid) return; try { const r = await payPlan(pid, p, data.cats, t); setPaid({ plan: p, txId: r.txId }); setPayErr(""); reload?.(); } catch (e) { setPayErr((e as Error).message); } };
   const undo = async () => { if (!pid || !paid) return; await undoPay(pid, paid.plan, paid.txId); setPaid(null); reload?.(); };
   const dropMoney = () => {
@@ -63,6 +70,15 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
       {paid && <p className="paid" role="status">Recorded {formatRand(paid.plan.amount)} for {paid.plan.name}. <button className="ghost" onClick={undo}>Undo</button></p>}{payErr && <p className="err" role="alert">{payErr}</p>}
       <p className="hint">Pay now records the payment in this app, dated today. It does not move money in your bank.</p>
       <button className="ghost" onClick={() => go("budgets", "recurring")}>Add income/expense</button></section>}
+
+    {stale.length > 0 && <section className="panel" data-reconcile><h3>Balance check reminder</h3>
+      <p className="hint">These accounts are due for a quick check against your bank or statements: {stale.slice(0, 4).map(r => `${r.item.name} (${r.days === null ? "never confirmed" : `${r.days} days ago`})`).join(", ")}{stale.length > 4 ? ` and ${stale.length - 4} more` : ""}. Confirming takes a minute and keeps your net worth trustworthy.</p>
+      <button className="ghost" onClick={() => go("transactions")}>Confirm balances</button></section>}
+    {nextGoal && <section className="panel" data-overview-goal><h3>Saving toward: {nextGoal.name}</h3>
+      <p>{formatRand(nextGoal.saved)} of {formatRand(nextGoal.target)} · {Math.round(goalProgress(nextGoal))}%</p>
+      <progress aria-label={`${nextGoal.name} progress`} max={100} value={goalProgress(nextGoal)} />
+      {goalMonthly !== null && goalMonthly > 0 && <p className="hint">About {formatRand(goalMonthly)} per month to reach your target by {nextGoal.targetDate}.</p>}
+      <button className="ghost" onClick={() => go("budgets", "goals")}>Update goal progress</button></section>}
 
     <section className="panel networth">
       {moneyBills.map(bill => <span className={`money-bill ${bill.kind}`} key={bill.id} style={{ left: `${bill.left}%`, animationDelay: `${bill.delay}ms`, rotate: `${bill.rotation}deg` }} aria-hidden="true">{bill.kind === "money" ? "$" : bill.kind === "rock" ? "🪨" : bill.kind === "flame" ? "🔥" : ""}</span>)}
@@ -97,6 +113,16 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
       {(hasBudget || hasTotalBudget) && <div className="glance" data-budget><p><b>{hasTotalBudget ? "Total budget this month:" : "Budget this month:"}</b> {formatRand(spent)} spent of {formatRand(budget)} planned. {spent > budget ? <b className="bad">Over by {formatRand(spent - budget)}.</b> : <b className="good">{formatRand(budget - spent)} left.</b>}</p>
         <div className="bar" aria-hidden><div className={spent > budget ? "over" : ""} style={{ width: `${budget > 0 ? Math.min(100, (spent / budget) * 100) : 0}%` }} /></div><button className="ghost" onClick={() => go("budgets", "view")}>See the budget</button></div>}
       <p className="hint">Money you move between your own accounts is not counted. {data.txs.length === 0 && "Record a transaction to see this fill in."}</p></section>
+
+    {trends.some(p => p.netWorth !== 0 || p.income !== 0 || p.expenses !== 0 || p.debtPayments !== 0) && <section className="panel" data-trends><h3>Trends</h3>
+      <p className="hint">The last 12 months, worked out from the values and transactions you already entered. The current month is so far.</p>
+      <h4>Net worth</h4>
+      <LineChart label="Net worth over the last 12 months" format={formatRand} lines={[{ name: "Net worth", color: "#0b6b86", points: trends.map(p => ({ x: dayNumber(p.asOf), y: p.netWorth })) }]} />
+      <h4>Income and expenses</h4>
+      <LineChart label="Income and expenses over the last 12 months" format={formatRand} lines={[{ name: "Income", color: "#1a7747", points: trends.map(p => ({ x: dayNumber(p.asOf), y: p.income })) }, { name: "Expenses", color: "#b3301d", points: trends.map(p => ({ x: dayNumber(p.asOf), y: p.expenses })) }]} />
+      <details><summary>Month by month</summary><div className="wide"><table><thead><tr><th>Month</th><th>Net worth</th><th>Income</th><th>Expenses</th><th>Debt payments</th><th>Left over</th><th>Savings rate</th></tr></thead><tbody>
+        {trends.map(p => <tr key={p.month} data-trend={p.month.slice(0, 7)}><td>{MONTHS[Number(p.month.slice(5, 7)) - 1]} {p.month.slice(0, 4)}</td><td>{formatRand(p.netWorth)}</td><td>{formatRand(p.income)}</td><td>{formatRand(p.expenses)}</td><td>{formatRand(p.debtPayments)}</td><td>{formatRand(p.savings)}</td><td>{p.savingsRate === null ? "—" : `${Math.round(p.savingsRate * 100)}%`}</td></tr>)}
+      </tbody></table></div></details></section>}
 
     {pid && reload && <RatesPanel pid={pid} data={data} rules={rules} go={go} reload={reload} />}
 

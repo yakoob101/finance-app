@@ -124,7 +124,7 @@ describe("transactions screen", () => {
     expect(box.textContent).toContain("−R 75,00");
     await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Revert")!.click(); await new Promise(r => setTimeout(r, 60)); });
     expect(box.textContent).not.toContain("Reversible expense");
-    expect(box.textContent).toContain("BankR 0,00 R 0,00R 0,00");
+    expect(box.textContent!.replace(/\s/g, "")).toContain("BankNeverR0,00R0,00R0,00");
     expect(box.textContent).toContain("Transaction reverted and affected account balance(s) recorded.");
     expect((await loadAll(p.id)).vals).toHaveLength(1);
     await act(async () => { [...box.querySelectorAll("button")].find(b => b.textContent === "Undo")!.click(); await new Promise(r => setTimeout(r, 60)); });

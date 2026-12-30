@@ -9,6 +9,7 @@ import { isLiquidItem } from "../core/model";
 import { profileStore } from "../core/profiles";
 import { nowISO, uid, payPlan, undoPay, type Data } from "../data";
 import { Tip, G, Intro, today, tryRand } from "./common";
+import { cashForecast } from "../core/cashForecast";
 
 const FREQS: Freq[] = ["once-off", "weekly", "monthly", "annual"];
 const blank = { id: "", kind: "expense" as "expense" | "income", name: "", amount: "", frequency: "monthly" as Freq, startDate: "", account: "", category: "" };
@@ -48,6 +49,7 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
   };
   const monthly = (kind: Planned["kind"]) => plans.filter(p => p.kind === kind && p.frequency !== "once-off").reduce((s, p) => s + convert(p.amount, p.frequency, "monthly"), 0);
   const monthlyIn = monthly("income"), monthlyOut = monthly("expense"), paidTotal = paid.reduce((s, x) => s + x.plan.amount, 0);
+  const forecast = cashForecast(plans, items, data.vals, data.txs, today());
   const planTable = (kind: Planned["kind"]) => {
     const filtered = plans.filter(p => p.kind === kind);
     if (!filtered.length) return <p className="hint">No {kind} added yet.</p>;
@@ -58,6 +60,22 @@ export function Recurring({ pid, data, reload }: { pid: string; data: Data; relo
   return <div>
     <Intro small><Tip t={G.planned}>Income and expense plans</Tip> are reminders for money coming in or going out. Choose once-off for something that happens one time, or choose a repeating frequency like rent or salary. Nothing counts as earned or spent until you press Pay now, which records it as a real transaction dated today. Pay now only records the payment in this app. It does not move money in your bank.</Intro>
     {(monthlyIn > 0 || monthlyOut > 0) && <p className="plain" data-monthly-plans>Repeating plans each month: <b>{formatRand(monthlyOut)}</b> expenses and <b>{formatRand(monthlyIn)}</b> income. Once-off plans are not included.</p>}
+    {forecast.days.length > 0 && <section className="panel" data-cash-forecast>
+      <h3>Next 30 days: cash-flow estimate</h3>
+      <p className="hint">Starts with the current total across liquid assets and liabilities, then adds the income and subtracts the expenses in your dated plans. It assumes every plan happens as entered and does not include unplanned or variable spending.</p>
+      <div className="sum">
+        <div><p className="label">Liquid balance now</p><p className="num">{formatRand(forecast.starting)}</p></div>
+        <div><p className="label">Planned income</p><p className="num">{formatRand(forecast.income)}</p></div>
+        <div><p className="label">Planned expenses</p><p className="num">{formatRand(forecast.expenses)}</p></div>
+        <div><p className="label">Estimate after 30 days</p><p className={`num${forecast.ending < 0 ? " neg" : ""}`}>{formatRand(forecast.ending)}</p></div>
+      </div>
+      <h4>Upcoming bills and income</h4>
+      <ul className="list">{forecast.days.map(day => <li key={day.date} data-forecast-day={day.date}>
+        <span><b>{day.date}</b><small className="muted">{day.events.map(e => `${e.plan.name}${e.overdue ? " (overdue)" : ""}`).join(", ")}</small></span>
+        <span>Income {formatRand(day.income)} · expenses {formatRand(day.expenses)}</span>
+        <b>After plans: {formatRand(day.balance)}</b>
+      </li>)}</ul>
+    </section>}
     {paid.length > 0 && <p className="paid" role="status">{paid.length === 1 ? `Recorded ${formatRand(paid[0].plan.amount)} for ${paid[0].plan.name} on ${today()}.` : `Recorded ${paid.length} payments totalling ${formatRand(paidTotal)}.`} <button className="ghost" onClick={undo}>Undo</button></p>}
     {deleted && <p className="paid undo-note" role="status">Deleted the plan "{deleted.name}". Transactions already recorded stay. <button className="ghost" onClick={undoRemove}>Undo</button></p>}{payErr && <p className="err" role="alert">{payErr}</p>}
     {due.length > 0 && <div className="sub"><div className="toolbar"><h3>Due now</h3><button onClick={payAll}>Pay all due</button></div><ul className="list">{due.map(({ p, d }) => <li key={p.id}><span>{p.name} <small className="muted">due {d[0]}{d.length > 1 ? `, ${d.length - 1} more after that` : ""}</small></span><b>{formatRand(p.amount)}</b>

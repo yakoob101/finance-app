@@ -29,8 +29,10 @@ describe("tutorial", () => {
     await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Budget vs actual");
     await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toMatch(/^Add income\/expense/); expect(box.textContent).toContain("Record");
     await press(box, "Back"); expect(box.textContent).toContain("Compare plan and actual");
-    await press(box, "Next"); await press(box, "Next"); expect(on(box)).toBe("Projections");
+    await press(box, "Next"); await press(box, "Next"); expect(box.querySelector('button[aria-pressed="true"]')!.textContent).toBe("Savings goals");
+    await press(box, "Next"); expect(on(box)).toBe("Projections");
     await press(box, "Next"); expect(on(box)).toBe("Tax rules");
+    await press(box, "Next"); expect(on(box)).toBe("Learn");
     await press(box, "Next"); expect(on(box)).toBe("Overview");
     await press(box, "Next"); expect(box.textContent).toContain("Before you go"); expect(box.textContent).toContain("Export CSV"); expect(box.textContent).toContain("saves only your transactions");
     await press(box, "Finish"); expect(box.querySelector('[role="dialog"]')).toBeNull();

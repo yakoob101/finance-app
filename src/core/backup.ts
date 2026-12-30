@@ -4,6 +4,7 @@ import { validateRule } from "./rules";
 import { validateQuote } from "./market";
 import { TX_TYPES } from "./transactions";
 import { ACCOUNT_TYPES } from "./projection";
+import { isValidDate } from "./dates";
 
 export const BACKUP_FORMAT = "my-money-backup";
 export const BACKUP_VERSION = 1;
@@ -71,6 +72,7 @@ export function backupNotice(now = new Date(), last = lastBackupAt()): { text: s
 const isRow = (x: unknown): x is Row => typeof x === "object" && x !== null && typeof (x as { id?: unknown }).id === "string";
 const isStr = (v: unknown) => typeof v === "string";
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+const isSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
 const isOneOf = (v: unknown, xs: readonly string[]) => typeof v === "string" && xs.includes(v);
 const isOptStr = (v: unknown) => v === undefined || typeof v === "string";
 const isOptNum = (v: unknown) => v === undefined || isNum(v);
@@ -79,6 +81,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const FREQS = ["once-off", "weekly", "monthly", "annual"];
 /** Settings stores four different records under one store name. */
 function validSettings(r: Row): boolean {
+  if (r.id.startsWith("goal:")) return isStr(r.name) && !!r.name.trim() && isSafeInt(r.target) && r.target > 0 && isSafeInt(r.saved) && r.saved >= 0 && isStr(r.createdAt) && (r.targetDate === undefined || (isStr(r.targetDate) && isValidDate(r.targetDate)));
   if (r.id === "settings") return isStr(r.name) && isNum(r.incomeAmount) && isOneOf(r.incomePeriod, FREQS) && isOptNum(r.age) && isOptNum(r.birthMonth) && isOptNum(r.birthYear) && isOptNum(r.totalBudget) && (r.totalBudgetPeriod === undefined || isOneOf(r.totalBudgetPeriod, ["weekly", "monthly"])) && isOptBool(r.tutorialDone) && isOptBool(r.hideChecklist);
   if (r.id === "taxdetails") return isOneOf(r.resident, ["", "yes", "no", "unsure"]) && isNum(r.tfsaEarlier) && isNum(r.tfsaThisYearOutside) && isNum(r.interestOutside) && isOptNum(r.birthYear) && isOptNum(r.birthMonth) && isOptNum(r.annualIncome);
   if (r.id === "projection") {
@@ -92,7 +95,7 @@ function validSettings(r: Row): boolean {
 }
 /** Required shape of every store, so a damaged row is skipped before it can break a profile. */
 const validRow: Record<StoreName, (r: Row) => boolean> = {
-  accounts: r => isOneOf(r.kind, ["asset", "liability"]) && isStr(r.name) && isStr(r.type) && isStr(r.createdAt) && isOptBool(r.isAccount) && isOptBool(r.liquid) && isOptStr(r.soldAt),
+  accounts: r => isOneOf(r.kind, ["asset", "liability"]) && isStr(r.name) && isStr(r.type) && isStr(r.createdAt) && isOptBool(r.isAccount) && isOptBool(r.liquid) && isOptStr(r.soldAt) && isOptNum(r.rate) && isOptNum(r.minPayment),
   transactions: r => isStr(r.date) && isOneOf(r.type, TX_TYPES) && isStr(r.accountId) && isStr(r.category) && isNum(r.amount) && isStr(r.description) && isStr(r.createdAt) && isOptStr(r.counterAccountId) && isOptStr(r.categoryId) && isOptStr(r.notes),
   valuations: r => isStr(r.itemId) && isStr(r.date) && isNum(r.value) && isStr(r.createdAt) && isOptBool(r.update),
   categories: r => isStr(r.name) && (r.parentId === null || isStr(r.parentId)) && isOneOf(r.kind, ["expense", "income"]) && isNum(r.order) && isStr(r.createdAt),

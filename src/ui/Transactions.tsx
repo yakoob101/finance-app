@@ -8,7 +8,10 @@ import { addDays, addMonths } from "../core/dates";
 import { profileStore } from "../core/profiles";
 import { isLiquidItem, type Valuation } from "../core/model";
 import { addValuation, uid, nowISO, type Data } from "../data";
-import { today, tryRand, Tip, G, Intro, usePhotos } from "./common";
+import { today, tryRand, Tip, G, Intro, usePhotos, MONTHS } from "./common";
+import { confirmRows } from "../core/reconcile";
+import { isValidDate, taxYear, taxYearRange } from "../core/dates";
+import { taxYearCsv, taxYearReport } from "../core/taxReport";
 
 const TIPS: Record<TxType, string> = {
   income: "Money you earn, like salary. It comes from outside, so only \"Account to\" (where it lands) is used. Counts as income.",
@@ -28,6 +31,25 @@ const kindOf = (t: TxType | "update") => { if (t === "update") return "update"; 
 const FIELDS: [keyof ColMap, string][] = [["date", "Date"], ["amount", "Amount"], ["description", "Description"], ["type", "Type"], ["account", "Account from"], ["counter", "Account to"], ["category", "Category"], ["notes", "Notes"]];
 const ACTIVITY_RANGES = [{ value: "all", label: "All activity" }, { value: "day", label: "Last 24 hours" }, { value: "7d", label: "Last 7 days" }, { value: "14d", label: "Last 2 weeks" }, { value: "month", label: "Last month" }, { value: "3m", label: "Last 3 months" }] as const;
 const blank = () => ({ id: "", date: today(), type: "expense" as TxType, from: "", to: "", category: "", amount: "", description: "", notes: "" });
+
+function BalanceCompare({ pid, item, expected, reload }: { pid: string; item: Data["items"][number]; expected: number; reload: () => void }) {
+  const [open, setOpen] = useState(false), [value, setValue] = useState(""), [err, setErr] = useState("");
+  const actual = value.trim() ? tryRand(value) : null, difference = actual === null ? null : actual - expected;
+  const save = async () => {
+    if (actual === null || actual < 0) return setErr("Enter the balance shown on your statement, as a non-negative amount.");
+    await addValuation(pid, item.id, today(), actual);
+    setOpen(false); setValue(""); setErr(""); reload();
+  };
+  return <div className="balance-compare">
+    <button className="ghost" onClick={() => { setOpen(!open); setErr(""); setValue(""); }}>{open ? "Cancel comparison" : "Compare statement"}</button>
+    {open && <div className="form inline">
+      <label>Closing balance on your statement (R)<input inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} aria-label={`Statement balance for ${item.name}`} /></label>
+      {difference !== null && <p className="hint" role="status">Difference from the app: {difference === 0 ? "R0,00 — balances match." : `${difference > 0 ? "+" : "−"}${formatRand(Math.abs(difference))}. Saving records the statement balance for today.`}</p>}
+      <button onClick={save} disabled={actual === null || actual < 0}>Record statement balance</button>
+      {err && <p className="err" role="alert">{err}</p>}
+    </div>}
+  </div>;
+}
 
 export function Transactions({ pid, data, reload }: { pid: string; data: Data; reload: () => void }) {
   const { items, vals, cats } = data, photos = usePhotos(pid, data);
@@ -168,10 +190,40 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
           : <tr key={t.id}><td className="nw">{t.date}</td><td><span className={`badge b-${kindOf(t.type)}`}>{t.type}</span></td><td>{route(t)}</td><td>{detailButton(`${t.id}-description`, "Description", t.description)} {(() => { const id = resolveCategory(t, cats, sideOfType(t.type) ?? undefined); return id ? detailButton(`${t.id}-category`, "Category", pathOf(cats, id)) : null; })()}</td><td className={`amt nw ${kindOf(t.type)}`}>{kindOf(t.type) === "in" ? "+" : kindOf(t.type) === "out" ? "−" : ""}{formatRand(t.amount)}</td>
           <td className="nw">{after(t)}</td><td className="nw">{t.assetSale ? <small className="muted">Asset sale{t.assetSaleIncome ? " (income)" : ""}</small> : <><button className="ghost" onClick={() => edit(t)}>Edit</button><button className="ghost" onClick={() => remove(t, false)}>Delete</button><button className="ghost" onClick={() => remove(t, true)}>Revert</button></>}</td></tr>)}</tbody></table>
         {shown.length > limit && <p className="hint">Showing the latest {limit} of {shown.length}. <button className="ghost" onClick={() => setLimit(limit + 200)}>Show more</button> <button className="ghost" onClick={() => setLimit(shown.length)}>Show all</button></p>}</div>}
-    <div className="sub"><h3><Tip t={G.valuation}>Balance check</Tip></h3>
-      <p className="hint">Each account's balance is its last recorded value plus the transactions entered after it, up to today. If it differs from your bank, set the correct value under Assets or Liabilities.</p>
-      <div className="wide"><table><thead><tr><th>Account</th><th>Recorded</th><th>Transactions since</th><th>Balance now</th><th></th></tr></thead><tbody>
-        {items.map(i => { const e = expectedBalance(i, vals, txs, today()); return <tr key={i.id}><td>{i.name}</td><td>{formatRand(e.base)} <small>{e.baseDate}</small></td><td>{formatRand(e.activity)}</td><td>{formatRand(e.expected)}</td>
-          <td>{e.activity !== 0 && e.expected >= 0 && <button className="ghost" onClick={async () => { await addValuation(pid, i.id, today(), e.expected); reload(); }}>Save as recorded value</button>}</td></tr>; })}</tbody></table></div></div>
+    <div className="sub" data-balance-check><h3><Tip t={G.valuation}>Balance check</Tip></h3>
+      <p className="hint">Compare an account with your latest bank statement. If the numbers differ, enter the statement balance to record a new starting point; older transactions stay in your history.</p>
+      {(() => {
+        const t = today(), rows = confirmRows(items, vals, t), due = rows.filter(r => r.dueThisMonth), [, m] = t.split("-").map(Number);
+        return rows.length > 0 && <div data-confirm-list><h4>Confirm your balances for {MONTHS[m - 1]} {t.slice(0, 4)}</h4>
+          {due.length === 0 ? <p className="hint">All accounts are confirmed for {MONTHS[m - 1]}.</p> : <div className="wide"><table><thead><tr><th>Account</th><th>Last confirmed</th><th>Balance now</th><th></th></tr></thead><tbody>
+            {due.map(({ item, last }) => { const e = expectedBalance(item, vals, txs, t); return <tr key={item.id}><td>{item.name}</td><td>{last || "Never"}</td><td>{formatRand(e.expected)}</td>
+              <td>{e.expected >= 0 ? <BalanceCompare pid={pid} item={item} expected={e.expected} reload={reload} /> : <small className="muted">Record a value under Assets or Liabilities</small>}</td></tr>; })}</tbody></table></div>}
+        </div>;
+      })()}
+      <h4>All accounts</h4>
+      <div className="wide"><table><thead><tr><th>Account</th><th>Last confirmed</th><th>Recorded</th><th>Transactions since</th><th>Balance now</th><th></th></tr></thead><tbody>
+        {confirmRows(items, vals, today()).map(({ item: i, last, days }) => { const e = expectedBalance(i, vals, txs, today()); return <tr key={i.id}><td>{i.name}</td><td>{last ? <>{last} <small>{days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} ago`}</small></> : "Never"}</td><td>{formatRand(e.base)} <small>{e.baseDate}</small></td><td>{formatRand(e.activity)}</td><td>{formatRand(e.expected)}</td>
+          <td>{e.expected >= 0 && <BalanceCompare pid={pid} item={i} expected={e.expected} reload={reload} />}</td></tr>; })}</tbody></table></div>
+    </div>
+    <TaxYearSummary txs={txs} items={items} cats={data.cats} />
   </section>;
+}
+
+function TaxYearSummary({ txs, items, cats }: { txs: Tx[]; items: Data["items"]; cats: Data["cats"] }) {
+  const current = taxYear(today()), years = [...new Set([...Array.from({ length: 6 }, (_, i) => current - i), ...txs.filter(t => isValidDate(t.date)).map(t => taxYear(t.date))])].sort((a, b) => b - a);
+  const [selected, setSelected] = useState(current), year = years.includes(selected) ? selected : current;
+  const report = taxYearReport(txs, cats, year), period = taxYearRange(year), yearName = `${year - 1}/${String(year).slice(-2)}`;
+  const exportReport = () => {
+    const blob = new Blob([taxYearCsv(txs, cats, items, year)], { type: "text/csv;charset=utf-8" }), url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = `my-money-tax-year-${yearName.replace("/", "-")}.csv`; a.click(); URL.revokeObjectURL(url);
+  };
+  return <details className="sub" data-tax-report>
+    <summary>South African tax-year summary and export</summary>
+    <p className="hint">This summarizes your recorded income, investment income, expenses and fees for 1 March to the end of February. It does not decide what is taxable or deductible. Keep supporting documents and check the details with SARS or a tax professional.</p>
+    <div className="toolbar"><label>Tax year<select value={year} onChange={e => setSelected(Number(e.target.value))}>{years.map(y => <option key={y} value={y}>{y - 1}/{String(y).slice(-2)}</option>)}</select></label><button className="ghost" onClick={exportReport}>Download tax-year CSV</button></div>
+    <p className="hint">Period: {period.start} to {period.end}</p>
+    <div className="sum"><div><p className="label">Income</p><p className="num">{formatRand(report.income)}</p></div><div><p className="label">Investment income</p><p className="num">{formatRand(report.investmentIncome)}</p></div><div><p className="label">Expenses and fees</p><p className="num">{formatRand(report.expenses)}</p></div></div>
+    {report.categories.length > 0 ? <div className="wide"><table><thead><tr><th>Category</th><th>Kind</th><th>Transactions</th><th>Amount</th></tr></thead><tbody>{report.categories.map(row => <tr key={`${row.kind}-${row.category}`}><td>{row.category}</td><td>{row.kind}</td><td>{row.transactions}</td><td>{formatRand(row.amount)}</td></tr>)}</tbody></table></div> : <p className="hint">No income or expense transactions in this tax year yet.</p>}
+    <p className="hint"><a href="https://www.sars.gov.za/client-segments/record-keeping/" target="_blank" rel="noreferrer">SARS record-keeping guidance</a></p>
+  </details>;
 }

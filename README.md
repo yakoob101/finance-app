@@ -1,8 +1,10 @@
 # My Money
 
-A small personal finance app that runs in the browser. Track transactions, budgets, recurring items, accounts, projections and net worth across multiple profiles.
+A small personal finance app that runs in the browser. Track transactions, budgets, savings goals, recurring items, accounts, projections and net worth across multiple profiles.
 
 All data is stored locally in your browser (IndexedDB) — nothing is sent to a server.
+
+Import bank transactions from CSV with a review step and duplicate detection, compare account balances with a statement, see a 30-day estimate from dated income and expense plans, and export a South African tax-year summary. The Learn section explains common money terms and walks beginners through setting up the app. Goals and cash-flow estimates are planning aids; tax exports summarize what you recorded and do not determine tax treatment.
 
 Live: https://yakoob101.github.io/finance-app/
 

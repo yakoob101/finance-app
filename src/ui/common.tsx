@@ -3,8 +3,8 @@ import { parseRand } from "../core/money";
 import { isLiquidItem, type Kind, type Photo } from "../core/model";
 import { TEMPLATES } from "../core/templates";
 import { loadPhotos } from "../data";
-export type Tab = "overview" | "asset" | "liability" | "transactions" | "budgets" | "projections" | "rules";
-export type BudgetSub = "view" | "categories" | "recurring";
+export type Tab = "overview" | "asset" | "liability" | "transactions" | "budgets" | "projections" | "rules" | "learn";
+export type BudgetSub = "view" | "categories" | "recurring" | "goals";
 /** A short plain-language explanation at the top of a page. */
 export const Intro = ({ children, small }: { children: ReactNode; small?: boolean }) => <p className={"intro-box" + (small ? " small" : "")}>{children}</p>;
 export const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
