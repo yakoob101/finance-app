@@ -219,3 +219,84 @@ input,select,textarea{min-width:0;max-width:100%}
   .brand b{font-size:1.3rem}
   .coach{left:.35rem;right:.35rem;bottom:.35rem}
 }
+
+/* A quieter, warmer visual system with fewer hard edges. */
+:root{
+  --ink:#1d2b25;--mute:#53635a;--paper:#f2f3ed;--card:#fffefa;--line:#d6ddd5;--line2:#e8ece5;
+  --teal:#285f55;--tealbg:#e6efea;--blue:#3d6281;--bluebg:#e8eef3;--purple:#66597d;--purplebg:#eeeaf2;
+  --green:#3d6b4d;--greenbg:#e7f0e8;--red:#a0443b;--redbg:#f5e9e6;--rose:#90536b;--rosebg:#f2e9ed;--amber:#7c5b25;--amberbg:#f4eee0;
+  font-size:16px;line-height:1.6
+}
+body{background:linear-gradient(180deg,#e8eee8 0,var(--paper) 340px) no-repeat,var(--paper)}
+.app{max-width:1080px;padding:1.2rem}
+.brand b{font-family:Georgia,"Times New Roman",serif;font-size:1.7rem;letter-spacing:-.02em}
+h1,h2{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.02em}
+section,.panel{border-top:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;box-shadow:0 3px 14px rgba(29,43,37,.045)}
+.card{background:var(--card);box-shadow:0 8px 30px rgba(29,43,37,.07)}
+.appbar{padding-bottom:1.1rem;border-bottom:1px solid rgba(83,99,90,.16)}
+nav{gap:.35rem .45rem}
+nav button{border:1px solid transparent;border-radius:9px;padding:.4rem .85rem;color:var(--mute);background:transparent}
+nav button::before{display:none}
+nav button.on{background:var(--accentbg);border-color:var(--accent);color:var(--accent)}
+button{border-radius:9px}
+button.ghost{border-width:1.5px}
+input,select,textarea{border-color:#aab7ae;border-radius:9px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--accent)}
+th{color:var(--mute);font-weight:700}
+tbody tr:nth-child(even){background:#f8f8f3}
+.stat,.rate,.learn-card{background:var(--card)}
+.intro-box{border-radius:8px}
+.learn-lesson .learn-example{background:var(--tealbg)}
+@media(max-width:600px){
+  .app{padding:.65rem}
+  .brand b{font-size:1.55rem}
+  nav button{padding:.4rem .7rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  button{transition:filter .15s ease,transform .15s ease}
+  button:hover:not(:disabled){transform:translateY(-1px)}
+}
+
+.monthly-review{scroll-margin-top:1rem}
+.monthly-review details>summary{display:flex;flex-wrap:wrap;gap:.2rem .8rem;align-items:baseline;margin:0;font-size:1.1rem}
+.monthly-review details>summary span{font-weight:700}
+.monthly-review details>summary small{color:var(--mute);font-size:.88rem;font-weight:400}
+.review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin-top:1rem}
+.review-step{display:flex;flex-direction:column;align-items:flex-start;gap:.4rem;min-width:0;padding:.8rem;border:1px solid var(--line);border-radius:9px;background:var(--card)}
+.review-step h4,.review-step p{margin:0}
+.review-step p{flex:1;color:var(--mute)}
+.spending-insight{border-left-color:var(--blue)}
+.spending-insight h3{margin-top:0}
+img{max-width:100%}
+svg .axis{font-size:12px}
+
+@media(max-width:700px){
+  .review-grid{grid-template-columns:minmax(0,1fr)}
+  .review-step{width:100%}
+  .review-step button{width:100%}
+  .wide{max-width:calc(100vw - 2rem)}
+  th,td{padding:.5rem}
+  td button,li button,.catrow button,.top button,.menu-body button,.coach-head button{min-height:2.65rem}
+  .networth-headline{gap:.8rem}
+  .chartbox{height:240px}
+}
+@media(max-width:360px){
+  .monthly-review details>summary{align-items:flex-start;flex-direction:column}
+  .toolbar>button{flex:1 1 100%}
+  .wide{max-width:calc(100vw - 1.6rem)}
+}
+.storage-note{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.2rem .8rem;padding:.55rem .7rem;border-radius:8px;background:rgba(255,254,250,.72)}
+.storage-note p{margin:0;max-width:76ch}
+.storage-note button{flex:none}
+.backup-nudge{border-left:4px solid var(--amber);background:var(--amberbg);color:var(--ink)}
+.import-sample{margin:.8rem 0 1rem}
+.import-sample table{min-width:36rem}
+.import-sample td:last-child{max-width:18rem;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .storage-note{align-items:flex-start}
+  .storage-note button{width:100%}
+  .import-sample table{min-width:36rem}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}

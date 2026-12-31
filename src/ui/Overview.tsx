@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { formatRand, formatUsd } from "../core/money";
 import { actuals, dueNow, kids, periodRange, plannedFor, rollup } from "../core/budget";
-import { addMonths, dayNumber } from "../core/dates";
+import { addDays, addMonths, dayNumber, daysInMonth } from "../core/dates";
 import { effectiveRules } from "../core/rules";
 import { confirmRows } from "../core/reconcile";
 import { monthlyTrends } from "../core/trends";
+import { cashForecast } from "../core/cashForecast";
 import { goalProgress, monthlyGoalAmount } from "../core/goals";
 import { LineChart } from "./LineChart";
 import { balanceOn, netWorthTx, summarize } from "../core/transactions";
@@ -13,6 +14,9 @@ import { isLiquidItem, type Planned } from "../core/model";
 import { payPlan, undoPay, type Data } from "../data";
 import { G, MONTHS, Tip, today, usePhotos, type BudgetSub, type Tab } from "./common";
 import { RatesPanel } from "./RatesPanel";
+
+const MIN_INSIGHT_INCREASE = 10_000;
+const MIN_INSIGHT_INCREASE_RATIO = 0.2;
 
 export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEnabled = true, celebrityNetWorth, darkKnightTheme = false }: { pid?: string; data: Data; go: (t: Tab, sub?: BudgetSub) => void; reload?: () => void; onHideChecklist: () => void; easterEggsEnabled?: boolean; celebrityNetWorth?: number; darkKnightTheme?: boolean }) {
   const [paid, setPaid] = useState<{ plan: Planned; txId: string } | null>(null), [payErr, setPayErr] = useState("");
@@ -41,6 +45,15 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
   const categoryBudget = planned.reduce<number>((a, p) => a + (p ?? 0), 0), spent = top.reduce((a, c) => a + (roll.get(c.id) ?? 0), 0) + none.expense;
   const budget = data.settings?.totalBudgetPeriod === "monthly" && data.settings.totalBudget !== undefined ? data.settings.totalBudget : categoryBudget;
   const hasTotalBudget = data.settings?.totalBudgetPeriod === "monthly" && data.settings.totalBudget !== undefined;
+  const previousStart = addMonths(start, -1), [previousYear, previousMonth] = previousStart.split("-").map(Number);
+  const previousEnd = addDays(previousStart, Math.min(dayNumber(t) - dayNumber(start), daysInMonth(previousYear, previousMonth) - 1));
+  const previousActuals = actuals(data.txs, data.cats, previousStart, previousEnd), previousRoll = rollup(data.cats, previousActuals.direct);
+  const spendingInsight = top.map(category => {
+    const current = roll.get(category.id) ?? 0, previous = previousRoll.get(category.id) ?? 0;
+    return { name: category.name, current, previous, increase: current - previous };
+  }).filter(x => x.previous > 0 && x.increase >= MIN_INSIGHT_INCREASE && x.increase / x.previous >= MIN_INSIGHT_INCREASE_RATIO).sort((a, b) => b.increase - a.increase)[0];
+  const forecast = cashForecast(data.planned, data.items, data.vals, data.txs, t);
+  const upcomingCount = forecast.days.reduce((count, day) => count + day.events.length, 0);
   const steps: { text: string; done: boolean; optional?: boolean; to: [Tab, BudgetSub?] }[] = [
     { text: "Add an account or something you own", done: data.items.some(i => i.kind === "asset"), to: ["asset"] },
     { text: "Add anything you owe, such as a loan or card. Skip this if you owe nothing.", done: data.items.some(i => i.kind === "liability"), optional: true, to: ["liability"] },
@@ -80,6 +93,30 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
       {goalMonthly !== null && goalMonthly > 0 && <p className="hint">About {formatRand(goalMonthly)} per month to reach your target by {nextGoal.targetDate}.</p>}
       <button className="ghost" onClick={() => go("budgets", "goals")}>Update goal progress</button></section>}
 
+    <section className="panel monthly-review" data-monthly-review>
+      <details>
+        <summary><span>Monthly check-in</span><small>{MONTHS[m - 1]} {y} · 3 quick reviews</small></summary>
+        <p className="hint">A short review of your balances, spending plan and upcoming bills. These checks use the information you have entered; they do not change anything in your bank.</p>
+        <div className="review-grid">
+          <article className="review-step">
+            <h4>1. Check balances</h4>
+            <p>{data.items.length === 0 ? "Add accounts to keep your recorded balances up to date." : stale.length ? `${stale.length} ${stale.length === 1 ? "balance needs" : "balances need"} checking against a recent statement.` : "No balance checks are overdue."}</p>
+            <button className="ghost" onClick={() => go("transactions")}>Review balances</button>
+          </article>
+          <article className="review-step">
+            <h4>2. Review spending</h4>
+            <p>{hasBudget || hasTotalBudget ? `${formatRand(spent)} spent of ${formatRand(budget)} planned so far this month.` : "Set a budget to compare your plan with recorded spending."}</p>
+            <button className="ghost" onClick={() => go("budgets", "view")}>{hasBudget || hasTotalBudget ? "Review budget" : "Set a budget"}</button>
+          </article>
+          <article className="review-step">
+            <h4>3. Look ahead</h4>
+            <p>{upcomingCount ? `${upcomingCount} planned ${upcomingCount === 1 ? "payment or income item" : "payments or income items"} in the next 30 days.` : "No upcoming income or expenses are planned yet."}</p>
+            <button className="ghost" onClick={() => go("budgets", "recurring")}>Review upcoming plans</button>
+          </article>
+        </div>
+      </details>
+    </section>
+
     <section className="panel networth">
       {moneyBills.map(bill => <span className={`money-bill ${bill.kind}`} key={bill.id} style={{ left: `${bill.left}%`, animationDelay: `${bill.delay}ms`, rotate: `${bill.rotation}deg` }} aria-hidden="true">{bill.kind === "money" ? "$" : bill.kind === "rock" ? "🪨" : bill.kind === "flame" ? "🔥" : ""}</span>)}
       <div className="networth-headline"><div><p className="label"><Tip t={G.netWorth}>Net worth</Tip> today</p>
@@ -113,6 +150,12 @@ export function Overview({ pid, data, go, reload, onHideChecklist, easterEggsEna
       {(hasBudget || hasTotalBudget) && <div className="glance" data-budget><p><b>{hasTotalBudget ? "Total budget this month:" : "Budget this month:"}</b> {formatRand(spent)} spent of {formatRand(budget)} planned. {spent > budget ? <b className="bad">Over by {formatRand(spent - budget)}.</b> : <b className="good">{formatRand(budget - spent)} left.</b>}</p>
         <div className="bar" aria-hidden><div className={spent > budget ? "over" : ""} style={{ width: `${budget > 0 ? Math.min(100, (spent / budget) * 100) : 0}%` }} /></div><button className="ghost" onClick={() => go("budgets", "view")}>See the budget</button></div>}
       <p className="hint">Money you move between your own accounts is not counted. {data.txs.length === 0 && "Record a transaction to see this fill in."}</p></section>
+
+    {spendingInsight && <section className="panel spending-insight" data-spending-insight aria-labelledby="spending-insight-title">
+      <h3 id="spending-insight-title">Spending insight</h3>
+      <p>Recorded spending in <b>{spendingInsight.name}</b> is up {formatRand(spendingInsight.increase)} compared with the same dates last month ({formatRand(spendingInsight.current)} this month so far, versus {formatRand(spendingInsight.previous)}). This is a comparison, not a judgment; check the transactions to see what changed.</p>
+      <button className="ghost" onClick={() => go("budgets", "view")}>Explore category spending</button>
+    </section>}
 
     {trends.some(p => p.netWorth !== 0 || p.income !== 0 || p.expenses !== 0 || p.debtPayments !== 0) && <section className="panel" data-trends><h3>Trends</h3>
       <p className="hint">The last 12 months, worked out from the values and transactions you already entered. The current month is so far.</p>

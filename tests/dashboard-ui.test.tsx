@@ -64,6 +64,34 @@ describe("dashboard: where your money is", () => {
     expect(t).toContain("750,00spentof"); expect(t).not.toContain("1250,00spentof");
     expect(strip(box.querySelector('[data-month="expenses"]')!.textContent)).toContain("750,00"); root.unmount();
   });
+  it("offers a monthly check-in and a grounded same-period spending insight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-15T10:00:00"));
+    const p = await setup("Monthly review");
+    await addItem(p.id, { kind: "asset", type: "cheque", name: "Bank", isAccount: true }, "2026-10-01", 10_000_00);
+    const bank = (await loadAll(p.id)).items.find(item => item.name === "Bank")!;
+    const category = { id: "food", name: "Food", parentId: null, kind: "expense" as const, order: 0, createdAt: "" };
+    await (await profileStore<Category>(p.id, "categories")).put(category);
+    await (await profileStore<Budget>(p.id, "budgets")).put({ id: "food-budget", categoryId: category.id, period: "monthly", amount: 4_000_00 });
+    await (await profileStore<Tx>(p.id, "transactions")).putMany([
+      { id: "past-food", date: "2026-11-10", type: "expense", accountId: bank.id, categoryId: category.id, category: "Food", amount: 2_000_00, description: "Groceries", createdAt: "1" },
+      { id: "current-food", date: "2026-12-10", type: "expense", accountId: bank.id, categoryId: category.id, category: "Food", amount: 3_000_00, description: "Groceries", createdAt: "2" },
+    ]);
+    const { box, root } = await mount(p.id);
+    await vi.waitFor(() => expect(box.querySelector("[data-spending-insight]")).toBeTruthy());
+    expect(box.querySelector("[data-monthly-review]")?.textContent).toContain("Monthly check-in");
+    await act(async () => { (box.querySelector("[data-monthly-review] summary") as HTMLElement).click(); });
+    expect(box.querySelector("[data-monthly-review]")?.textContent).toContain("Check balances");
+    expect(box.querySelector("[data-monthly-review]")?.textContent).toContain("Review spending");
+    expect(box.querySelector("[data-monthly-review]")?.textContent).toContain("Look ahead");
+    const insight = box.querySelector("[data-spending-insight]");
+    expect(insight?.textContent).toContain("Food");
+    expect(insight?.textContent).toContain("same dates last month");
+    expect(insight?.querySelector("button")?.textContent).toBe("Explore category spending");
+    await press(box, "Explore category spending");
+    expect(box.querySelector("nav button.on")?.textContent).toBe("Budgets");
+    await settle();
+    root.unmount();
+  });
 });
 describe("dashboard: rates", () => {
   it("shows the repo rate, prime rate and inflation with their sources and dates", async () => {

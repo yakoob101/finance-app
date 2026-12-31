@@ -176,4 +176,20 @@ describe("transactions screen", () => {
     expect((await listSnapshots()).some(s => s.reason === "Before CSV import")).toBe(true);
     root.unmount();
   });
+  it("previews imported transactions and lets the user choose ambiguous date order", async () => {
+    const p = await createProfile("DateOrder");
+    const items: Item[] = [{ id: "bank", kind: "asset", type: "cheque", name: "Bank", isAccount: true, createdAt: "" }];
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Transactions pid={p.id} data={{ items, vals: [], planned: [], txs: [], cats: [], budgets: [], rules: [] }} reload={() => {}} />); });
+    const input = [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith("Import CSV"))!.querySelector("input") as HTMLInputElement;
+    const file = new File(["Date,Amount,Description\n03/04/2026,-10,Snack\n"], "tx.csv", { type: "text/csv" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(box.querySelector(".import-sample tbody tr")?.textContent).toContain("2026-04-03"));
+    expect(box.textContent).toContain("1 date could mean either day/month or month/day");
+    const dateOrder = [...box.querySelectorAll("label")].find(l => l.textContent?.startsWith("Date order"))!.querySelector("select")!;
+    await act(async () => { setField(dateOrder, "month-first"); });
+    expect(box.querySelector(".import-sample tbody tr")?.textContent).toContain("2026-03-04");
+    root.unmount();
+  });
 });

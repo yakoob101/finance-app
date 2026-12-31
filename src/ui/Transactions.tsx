@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatRand } from "../core/money";
 import { TX_TYPES, FLOW_RULES, validateTx, summarize, expectedBalance, balanceAfterTx, flow, fromFlow, sideOfType, type Tx, type TxType } from "../core/transactions";
 import { pathOf, resolveCategory } from "../core/budget";
-import { parseCsv, toCsv, exportRows, buildImport, guessMap, type ColMap } from "../core/csv";
+import { parseCsv, toCsv, exportRows, buildImport, guessMap, ambiguousDateCount, type ColMap, type CsvDateOrder } from "../core/csv";
 import { saveSnapshot } from "../core/backup";
 import { addDays, addMonths } from "../core/dates";
 import { profileStore } from "../core/profiles";
@@ -59,7 +59,7 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const [detailOpen, setDetailOpen] = useState(""), [limit, setLimit] = useState(200);
   const [deleted, setDeleted] = useState<{ tx: Tx; vals: string[] } | null>(null);
   const [form, setForm] = useState(blank()), [err, setErr] = useState("");
-  const [imp, setImp] = useState<{ rows: string[][]; map: ColMap; acc: string } | null>(null), [msg, setMsg] = useState("");
+  const [imp, setImp] = useState<{ rows: string[][]; map: ColMap; acc: string; dateOrder: CsvDateOrder } | null>(null), [msg, setMsg] = useState("");
   useEffect(() => { setLimit(200); }, [f, activityRange]);
   const store = () => profileStore<Tx>(pid, "transactions");
   const load = () => reload();   // reload everything so balances and net worth update
@@ -137,13 +137,19 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
   const pickFile = async (file?: File) => {
     if (!file) return; const rows = parseCsv(await file.text());
     if (rows.length < 2) return setMsg("That file has no data rows.");
-    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: liquidItems[0]?.id ?? "" });
+    setMsg(""); setImp({ rows, map: guessMap(rows[0]), acc: liquidItems[0]?.id ?? "", dateOrder: "day-first" });
   };
-  const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats) : null;
+  const plan = imp ? buildImport(imp.rows, imp.map, items, txs, imp.acc, cats, imp.dateOrder) : null;
+  const ambiguousDates = imp ? ambiguousDateCount(imp.rows, imp.map.date) : 0;
   const doImport = async () => {
     if (!plan) return;
-    try { await saveSnapshot("Before CSV import"); } catch { /* the snapshot is a safety net; do not block the import */ }
-    await (await store()).putMany(plan.ok.map(d => ({ ...d, id: uid(), createdAt: nowISO() })));
+    try {
+      await saveSnapshot("Before CSV import");
+      await (await store()).putMany(plan.ok.map(d => ({ ...d, id: uid(), createdAt: nowISO() })));
+    } catch (e) {
+      setMsg(`Import stopped because a safety snapshot or save failed: ${(e as Error).message || "unknown error"}. Nothing was imported; export a backup and try again.`);
+      return;
+    }
     setMsg(`Imported ${plan.ok.length}. Skipped ${plan.duplicates} duplicates and ${plan.errors.length} rows with problems.`); setImp(null); load();
   };
   const money = (k: string, v: number, tip?: string) => <div><p className="label">{tip ? <Tip t={tip}>{k}</Tip> : k}</p><p className="num" data-sum={k}>{formatRand(v)}</p></div>;
@@ -168,11 +174,17 @@ export function Transactions({ pid, data, reload }: { pid: string; data: Data; r
       {liquidItems.length > 0 && <label>Import CSV<input type="file" accept=".csv,.txt,text/csv" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} /></label>}</div>
     {msg && <p className="hint" role="status">{msg}{deleted && <> <button className="ghost" onClick={undoRemove}>Undo</button></>}</p>}
     {imp && plan && <div className="sub"><h3>Import preview</h3>
-      <p className="hint">Match your file's columns. Dates like 03/04/2026 are read as day/month/year. Without a Type column, negative amounts become expenses and positive amounts become income.</p>
-      <div className="form">{FIELDS.map(([k, label]) => <label key={k}>{label}<select value={imp.map[k]} onChange={e => setImp({ ...imp, map: { ...imp.map, [k]: Number(e.target.value) } })}><option value={-1}>(none)</option>{imp.rows[0].map((h, i) => <option key={i} value={i}>{h}</option>)}</select></label>)}
+      <p className="hint">Check the column matches and preview the rows before importing. When there is no Type column, negative amounts are treated as expenses and positive amounts as income. Duplicate rows are skipped; rows with problems are not imported.</p>
+      <div className="form">{FIELDS.map(([k, label]) => <label key={k}>{label}<select value={imp.map[k]} onChange={e => setImp({ ...imp, map: { ...imp.map, [k]: Number(e.target.value) } })}><option value={-1}>(none)</option>{imp.rows[0].map((h, i) => <option key={i} value={i}>{h || `Column ${i + 1}`}</option>)}</select></label>)}
+        <label>Date order for slash/hyphen dates<select value={imp.dateOrder} onChange={e => setImp({ ...imp, dateOrder: e.target.value as CsvDateOrder })}><option value="day-first">Day first (DD/MM/YYYY) — South African format</option><option value="month-first">Month first (MM/DD/YYYY)</option></select></label>
         <label>Account when the file has none<select value={imp.acc} onChange={e => setImp({ ...imp, acc: e.target.value })}>{liquidItems.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label></div>
+      {ambiguousDates > 0 && <p className="callout" role="note">{ambiguousDates} {ambiguousDates === 1 ? "date could" : "dates could"} mean either day/month or month/day. Check the selected order and the preview dates before importing.</p>}
       <p><b>{plan.ok.length}</b> ready, <b>{plan.duplicates}</b> duplicates (already saved), <b>{plan.errors.length}</b> with problems.</p>
       {plan.errors.slice(0, 5).map(e => <p key={e.row} className="err">Row {e.row}: {e.msg}</p>)}
+      {plan.ok.length > 0 && <div className="wide import-sample"><p className="hint">Previewing the first {Math.min(5, plan.ok.length)} transactions that will be added:</p>
+        <table><thead><tr><th>Date</th><th>Type</th><th>Account(s)</th><th>Amount</th><th>Description</th></tr></thead><tbody>{plan.ok.slice(0, 5).map((row, index) => <tr key={`${row.date}-${index}`}>
+          <td>{row.date}</td><td>{row.type}</td><td>{[name(row.accountId), name(row.counterAccountId)].filter(x => x !== "—").join(" → ") || "External"}</td><td>{formatRand(row.amount)}</td><td>{row.description || "—"}</td>
+        </tr>)}</tbody></table></div>}
       <button onClick={doImport} disabled={!plan.ok.length}>Import {plan.ok.length} transactions</button> <button className="ghost" onClick={() => setImp(null)}>Cancel</button></div>}
     <h3>Totals for the transactions shown</h3>
     <div className="sum">{money("Income", sum.income)}{money("Investment income", sum.investmentIncome, "Interest and investment returns.")}{money("Expenses", sum.expenses)}{money("Debt payments", sum.debtPayments, "Payments towards loans and cards. Not counted as expenses.")}{money("Moved between accounts", sum.moved, "Transfers, contributions and withdrawals. Not income or expenses.")}</div>

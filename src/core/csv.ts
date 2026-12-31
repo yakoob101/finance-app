@@ -32,15 +32,27 @@ export function exportRows(txs: Tx[], items: Item[]): string[][] {
     ...[...txs].sort((a, b) => a.date.localeCompare(b.date)).map(t => { const f = flow(t); return [t.date, t.type, safe(name(f.from)), safe(name(f.to)), safe(t.category), toPlain(t.amount), safe(t.description), safe(t.notes ?? ""), kind(f.from), kind(f.to)]; })];
 }
 
-/** Accepts YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD and DD/MM/YYYY (day first, as is usual in South Africa). */
-export function normalizeDate(s: string): string | null {
+export type CsvDateOrder = "day-first" | "month-first";
+/** Accepts ISO dates and compact dates, plus slash/hyphen dates interpreted in the selected order. */
+export function normalizeDate(s: string, order: CsvDateOrder = "day-first"): string | null {
   const t = s.trim(); let y = "", mo = "", d = "", m: RegExpExecArray | null;
   if ((m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(t))) [, y, mo, d] = m;
-  else if ((m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(t))) [, d, mo, y] = m;
+  else if ((m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/.exec(t))) {
+    const [, first, second, year] = m;
+    [y, mo, d] = [year, order === "day-first" ? second : first, order === "day-first" ? first : second];
+  }
   else if ((m = /^(\d{4})(\d{2})(\d{2})$/.exec(t))) [, y, mo, d] = m;
   else return null;
   const iso = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
   return isValidDate(iso) ? iso : null;
+}
+/** Counts slash/hyphen dates whose month and day could be reversed without looking invalid. */
+export function ambiguousDateCount(rows: string[][], dateColumn: number): number {
+  if (dateColumn < 0) return 0;
+  return rows.slice(1).filter(row => {
+    const match = /^(\d{1,2})[-/](\d{1,2})[-/]\d{4}$/.exec((row[dateColumn] ?? "").trim());
+    return !!match && Number(match[1]) >= 1 && Number(match[1]) <= 12 && Number(match[2]) >= 1 && Number(match[2]) <= 12 && match[1] !== match[2];
+  }).length;
 }
 
 export interface ColMap { date: number; amount: number; description: number; type: number; account: number; counter: number; category: number; notes: number }
@@ -52,13 +64,13 @@ const catFields = (text: string, cats: Category[], clean = (s: string) => s, sid
 const dupKey = (t: TxDraft) => [t.date, t.type, t.accountId, t.counterAccountId ?? "", t.amount, t.description.trim().toLowerCase()].join("|");
 
 /** Without a type column, a negative amount is an expense and a positive one is income. Rows already saved are skipped as duplicates. */
-export function buildImport(rows: string[][], map: ColMap, items: Item[], existing: Tx[], defaultAccountId: string, cats: Category[] = []) {
+export function buildImport(rows: string[][], map: ColMap, items: Item[], existing: Tx[], defaultAccountId: string, cats: Category[] = [], dateOrder: CsvDateOrder = "day-first") {
   const byName = new Map(items.map(i => [i.name.trim().toLowerCase(), i]));
   const seen = new Map<string, number>(); for (const t of existing) seen.set(dupKey(t), (seen.get(dupKey(t)) ?? 0) + 1);
   const ok: TxDraft[] = [], errors: { row: number; msg: string }[] = []; let duplicates = 0;
   rows.slice(1).forEach((r, idx) => {
     const n = idx + 2, cell = (c: number) => (c >= 0 ? (r[c] ?? "").trim() : ""), fail = (msg: string) => { errors.push({ row: n, msg }); };
-    const date = normalizeDate(cell(map.date)); if (!date) return fail("Date not recognised (use YYYY-MM-DD or DD/MM/YYYY).");
+    const date = normalizeDate(cell(map.date), dateOrder); if (!date) return fail("Date not recognised (use YYYY-MM-DD or a date matching the selected date order).");
     let amt: number; try { amt = parseRand(cell(map.amount)); } catch { return fail("Amount not recognised."); }
     if (amt === 0) return fail("Amount is 0.");
     let type: TxType = amt < 0 ? "expense" : "income";

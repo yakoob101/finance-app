@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCsv, toCsv, exportRows, buildImport, guessMap, normalizeDate } from "../src/core/csv";
+import { parseCsv, toCsv, exportRows, buildImport, guessMap, normalizeDate, ambiguousDateCount } from "../src/core/csv";
 import type { Item } from "../src/core/model";
 import type { Tx } from "../src/core/transactions";
 const item = (id: string, name: string, kind: "asset" | "liability" = "asset"): Item => ({ id, kind, type: "x", name, isAccount: true, liquid: true, createdAt: "" });
@@ -14,6 +14,11 @@ describe("csv parsing", () => {
   it("reads South African dates day-first", () => {
     expect(normalizeDate("03/04/2026")).toBe("2026-04-03"); expect(normalizeDate("2026/4/3")).toBe("2026-04-03");
     expect(normalizeDate("31/02/2026")).toBeNull(); expect(normalizeDate("hello")).toBeNull();
+    expect(normalizeDate("03/04/2026", "month-first")).toBe("2026-03-04");
+  });
+  it("identifies dates that are valid in either day-first or month-first order", () => {
+    expect(ambiguousDateCount(parseCsv("date\n03/04/2026\n13/04/2026\n2026-04-03"), 0)).toBe(1);
+    expect(ambiguousDateCount(parseCsv("date\n03/04/2026"), -1)).toBe(0);
   });
 });
 describe("export", () => {

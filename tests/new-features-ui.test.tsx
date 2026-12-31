@@ -54,6 +54,9 @@ describe("new planning and learning screens", () => {
     expect(box.querySelector("[data-learn]")?.textContent).toContain("Net worth");
     expect(box.querySelector("[data-learn]")?.textContent).toContain("See how compound growth works");
     expect(box.querySelector("[data-learn]")?.textContent).toContain("R1 102,50 after two");
+    expect(box.querySelector("[data-learn]")?.textContent).toContain("Plan for irregular expenses");
+    expect(box.querySelector("[data-learn]")?.textContent).toContain("Protect your accounts");
+    expect(box.querySelector("[data-learn]")?.textContent).toContain("Compare the total amount repaid");
     expect([...box.querySelectorAll("[data-learn] button")].some(b => b.textContent === "Create a savings goal")).toBe(true);
     await press(box, "Open the debt planner"); expect(box.querySelector("nav button.on")?.textContent).toBe("Liabilities");
     root.unmount(); box.remove();

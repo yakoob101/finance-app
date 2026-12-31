@@ -3,13 +3,25 @@ import { describe, it, expect, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Main } from "../src/ui/Main";
-import { createProfile, listProfiles, getActiveProfileId, setActiveProfile, profileStore } from "../src/core/profiles";
+import { createProfile, deleteProfile, listProfiles, getActiveProfileId, setActiveProfile, profileStore } from "../src/core/profiles";
 import { addItem, deleteItem, loadAll } from "../src/data";
 import type { Planned, ProjectionSettings, Settings } from "../src/core/model";
 import type { Tx } from "../src/core/transactions";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 describe("profile switcher", () => {
+  it("offers a direct export action when a backup is missing", async () => {
+    localStorage.removeItem("my-money-last-backup");
+    for (const old of (await listProfiles()).filter(profile => profile.name === "Backup nudge")) await deleteProfile(old.id);
+    const p = await createProfile("Backup nudge");
+    await (await profileStore<Settings>(p.id, "settings")).put({ id: "settings", name: p.name, incomeAmount: 0, incomePeriod: "monthly", tutorialDone: true });
+    const box = document.createElement("div"); document.body.append(box); const root = createRoot(box);
+    await act(async () => { root.render(<Main pid={p.id} profiles={await listProfiles()} refresh={() => {}} onNew={() => {}} />); });
+    await vi.waitFor(() => expect(box.querySelector(".backup-nudge")).toBeTruthy());
+    expect(box.querySelector(".backup-nudge")?.textContent).toContain("No backup has been exported");
+    expect(box.querySelector(".backup-nudge button")?.textContent).toBe("Export a backup");
+    root.unmount(); box.remove(); await deleteProfile(p.id); localStorage.removeItem("my-money-last-backup");
+  });
   it("shows a visible dropdown listing every profile and switches between them", async () => {
     const a = await createProfile("Alpha"), b = await createProfile("Beta");
     const box = document.createElement("div"); document.body.append(box);
@@ -18,7 +30,7 @@ describe("profile switcher", () => {
     await vi.waitFor(() => expect(box.querySelector("select")).toBeTruthy());
     const sel = box.querySelector("select") as HTMLSelectElement;
     expect(sel.closest(".sr")).toBeNull();                       // must not be inside the hidden class
-    expect([...sel.options].map(o => o.text)).toEqual(["Alpha", "Beta"]);
+    expect([...sel.options].map(o => o.text).sort()).toEqual(["Alpha", "Beta"]);
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, b.id); sel.dispatchEvent(new Event("change", { bubbles: true })); });
     await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(await getActiveProfileId()).toBe(b.id);

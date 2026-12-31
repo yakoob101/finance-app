@@ -72,7 +72,7 @@ describe("accessibility checks", () => {
     await vi.waitFor(() => expect(box.querySelector("nav")).toBeTruthy());
     const errors: string[] = [];
     const check = (where: string) => audit(box).forEach(e => errors.push(`${where}: ${e}`));
-    for (const tab of ["overview", "asset", "liability", "transactions", "projections", "rules", "budgets"]) {
+    for (const tab of ["overview", "asset", "liability", "transactions", "projections", "rules", "budgets", "learn"]) {
       await click(box.querySelector(`[data-tab="${tab}"]`));
       await act(async () => { await new Promise(r => setTimeout(r, 40)); });
       check(tab);

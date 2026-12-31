@@ -164,7 +164,7 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
             <p className="hint">Saved automatically before a restore or import. The last {MAX_SNAPSHOTS} are kept on this device.</p>
             <ul className="list">{snaps.map(s => <li key={s.id}><span>{localDay(s.createdAt)} {new Date(s.createdAt).toTimeString().slice(0, 5)} <small className="muted">{s.reason}</small></span><button className="ghost" onClick={() => restoreSnap(s.id)}>Restore</button></li>)}</ul></details>}
           <button className="danger" onClick={async () => { if (confirm(`Delete profile "${me.name}" and all its data? This cannot be undone.`)) { try { await deleteProfile(pid); refresh(); } catch (e) { setBackupMsg({ text: (e as Error).message || "Could not delete the profile.", bad: true }); } } }}>Delete profile</button></div></details></div></header>
-    <StorageNote pid={pid} version={data} lastBackup={lastBackup} />
+    <StorageNote pid={pid} version={data} lastBackup={lastBackup} onExportBackup={exportBackup} />
     <nav aria-label="Sections">{(["overview", "asset", "liability", "transactions", "budgets", "projections", "rules", "learn"] as const).map(t => <button key={t} data-tab={t} className={tab === t ? "on" : ""} aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{labels[t]}</button>)}</nav>
     {undo && <p className="paid undo-note" role="status">{undo.msg}{!undo.blocked && <> <button className="ghost" onClick={async () => { const name = undo.snap.item.name.trim().toLowerCase(); if (data.items.some(i => i.name.trim().toLowerCase() === name)) { setUndo({ ...undo, blocked: true, msg: `Cannot undo deleting "${undo.snap.item.name}": you already have something with that name. Rename or remove the new one first.` }); return; } await restoreItem(pid, undo.snap); setUndo(null); reload(); }}>Undo</button></>}</p>}
     {tab === "overview" && <Overview key={pid} pid={pid} reload={reload} data={data} go={go} celebrityNetWorth={celebrityNetWorth} darkKnightTheme={darkKnightTheme} easterEggsEnabled={easterEggsEnabled} onHideChecklist={async () => { await patchSettings(pid, { hideChecklist: true }); reload(); }} />}
@@ -179,7 +179,7 @@ export function Main({ pid, profiles, refresh, onNew, easterEggsEnabled, onToggl
 }
 
 const bytesText = (n: number) => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-function StorageNote({ pid, version, lastBackup }: { pid: string; version: unknown; lastBackup: string | null }) {
+function StorageNote({ pid, version, lastBackup, onExportBackup }: { pid: string; version: unknown; lastBackup: string | null; onExportBackup: () => void }) {
   const [info, setInfo] = useState<{ persisted: boolean; usage: number; quota: number } | null>(null);
   useEffect(() => {
     let live = true; setInfo(null);
@@ -187,5 +187,9 @@ function StorageNote({ pid, version, lastBackup }: { pid: string; version: unkno
     return () => { live = false; };
   }, [pid, version]);
   const notice = backupNotice(new Date(), lastBackup);
-  return <p className="hint storage-note">{info?.persisted ? "Stored on this device and protected from automatic cleanup." : "Stored only on this device, not backed up."}{info ? ` About ${bytesText(info.usage)} used${info.quota ? ` (browser allowance ${bytesText(info.quota)})` : ""}.` : ""} {notice.text}{notice.nudge ? " Use Export backup in Profile options to keep a copy." : ""}</p>;
+  return <div className={"hint storage-note" + (notice.nudge ? " backup-nudge" : "")} aria-live={notice.nudge ? "polite" : undefined}>
+    <p>{info?.persisted ? "Your data is stored on this device and protected from automatic cleanup." : "Your data is stored in this browser on this device; it is not backed up."}{info ? ` About ${bytesText(info.usage)} used${info.quota ? ` (browser allowance ${bytesText(info.quota)})` : ""}.` : ""} Automatic snapshots are only a short-term safety net, not a backup.</p>
+    <p>{notice.text} Export a separate file to keep a copy or restore on another device.</p>
+    {notice.nudge && <button type="button" className="ghost" onClick={onExportBackup}>Export a backup</button>}
+  </div>;
 }
